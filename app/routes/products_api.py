@@ -7,10 +7,11 @@ from pydantic import BaseModel
 from app import config, db
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
+from app.db.webami_products import match_score, sim
 from app.routes.sync_api import sync_after_push
 from app.shopify.shopify_client import ShopifyClient
 from app.webami.webami_client import WebamiClient
-from app.webami.webami_helper import SHOPIFY_TYPE, WEBAMI_FMT, to_lbs
+from app.webami.webami_helper import SHOPIFY_TYPE, WEBAMI_FMT, norm, to_lbs
 
 router = APIRouter(
     prefix="/api/products", tags=["products"], dependencies=[Depends(require_session)]
@@ -116,6 +117,9 @@ def list_products(
     product_type: list[str] | None = Query(None, alias="type"),
     genres: list[str] | None = Query(None),
     tags: list[str] | None = Query(None),
+    created: int | None = None,
+    updated: int | None = None,
+    default_variant: bool = False,
 ):
     per_page = per_page or db.get_config().get("page_size", 100)
     candidates = {
@@ -126,6 +130,9 @@ def list_products(
         "type": product_type,
         "genres": genres,
         "tags": tags,
+        "created": [created] if created else None,
+        "updated": [updated] if updated else None,
+        "default_variant": [True] if default_variant else None,
     }
     filters = {k: v for k, v in candidates.items() if v}
     result = db.list_products(
@@ -279,7 +286,12 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
             seen = {c["upc"] for c in cands}
             found = []
             kw = " ".join(sorted(db.variant_kws(p["variant_title"]))) if v else ""
-            results = client.search_site(p["title"], p["vendor"] or "", fmt, kw) if kw else []
+            upcs = list(dict.fromkeys(u for u in [(v or {}).get("upc"), p.get("upc"),
+                        *(x.get("upc") for x in p["variants"])] if u))
+            direct = set(upcs)
+            results = [{"upc": u, "title": "", "artist": "", "format": ""}
+                       for u in upcs if u not in seen]
+            results += client.search_site(p["title"], p["vendor"] or "", fmt, kw) if kw else []
             got = {x["upc"] for x in results}
             results += [x for x in client.search_site(p["title"], p["vendor"] or "", fmt)
                         if x["upc"] not in got]
@@ -292,14 +304,17 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
                     continue
                 if not page.get("title"):
                     continue
-                if not db.good_match(p["title"], p["vendor"],
-                        page["title"], page.get("artist") or r["artist"]):
-                    continue
-                missing, extra = db.kw_eval(p, {"title": page["title"], "features": page.get("features"),
-                                                "description": page.get("description")})
-                if missing:
-                    continue
-                found.append({"id": None, "title": page["title"],
+                extra = []
+                if r["upc"] not in direct:
+                    if not db.good_match(p["title"], p["vendor"],
+                            page["title"], page.get("artist") or r["artist"]):
+                        continue
+                    missing, extra = db.kw_eval(p, {"title": page["title"], "features": page.get("features"),
+                                                    "description": page.get("description")})
+                    if missing:
+                        continue
+                sc, hit = match_score(p, {"upc": r["upc"], "title": page["title"]})
+                found.append({"id": None, "score": sc, "upc_match": hit, "title": page["title"],
                               "artist": page.get("artist") or r["artist"],
                               "features": page.get("features"),
                               "description": page.get("description"),
@@ -313,13 +328,13 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
                               "canon_artist": db.canon(page.get("artist") or r["artist"]),
                               "tier": 2, "source": "search (page verified)",
                               "kw_extra": extra,
-                              "artist_match": (page.get("artist") or r["artist"]).lower()
-                                              == (p["vendor"] or "").lower()})
+                              "artist_match": norm(db.canon(page.get("artist") or r["artist"]))
+                                              == norm(db.canon(p["vendor"]))})
             cands += found
         except Exception as e:
             raise HTTPException(502, str(e))
-    cands.sort(key=lambda c: c["tier"])
     db.decorate_candidates(variant_id, cands)
+    cands.sort(key=lambda c: (-c["score"], c["tier"]))
     p["siblings"] = [x for x in p["variants"] if x["variant_id"] != variant_id]
     for c in cands:
         c["suggested"] = db.suggest_parts(c)
@@ -330,6 +345,13 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
 @router.get("/{product_id}/receipts")
 def product_receipts(product_id: str):
     return {"items": db.list_product_receipts(product_id)}
+
+
+@router.get("/by-handle/{handle}")
+def by_handle(handle: str):
+    r = db.get_conn().execute(
+        "SELECT product_id FROM shopify_products WHERE handle=?", (handle,)).fetchone()
+    return {"product": db.get_product_detail(r[0]) if r else None}
 
 
 @router.get("/{product_id}")

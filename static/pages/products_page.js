@@ -11,6 +11,7 @@ import {
   thumb,
   truncCell,
   variantTitle,
+  splitVariantTitle,
 } from "../util.js";
 
 const UPC_LEVEL = "product"; // switch to 'variant' once UPCs move to variants
@@ -52,10 +53,13 @@ const COLUMNS = [
   { label: "Variants", width: 90, sort: "variants", num: true },
   { label: "Price", width: 140, sort: "price", num: true },
   { label: "Qty", width: 80, sort: "qty", num: true },
+  { label: "Created", width: 120, key: "created", sort: "created", filter: "range" },
+  { label: "Updated", width: 120, key: "updated", sort: "updated", filter: "range" },
   { label: "", width: 100, clear: true },
 ];
 
 const TABLE_MIN_WIDTH = COLUMNS.reduce((n, c) => n + (c.width || 0), 0);
+const RANGES = [["", "All time"], ["1", "24 hours"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["365", "1 year"]];
 
 const listText = (v) => (v ? String(v).split(",").join(", ") : "");
 
@@ -76,7 +80,7 @@ const TO_LB = { pounds: 1, lb: 1, lbs: 1, ounces: 1 / 16, oz: 1 / 16,
 const toLb = (w, u) =>
   w == null ? null : +(w * (TO_LB[String(u || "").toLowerCase()] ?? 1)).toFixed(4);
 const slug = (x) => String(x || "").toLowerCase().replace(/&/g, " and ")
-  .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  .replace(/[^a-z0-9\s-]/g, "").replace(/[\s-]+/g, "-").replace(/^-|-$/g, "");
 const handleTitle = (t, vendor) => {
   const m = String(t || "").match(/^(.*?)\s+-\s+(.+)$/);
   return m && slug(m[2]) === slug(vendor) ? m[1] : t;
@@ -108,6 +112,7 @@ export class ProductsPage {
         <div class="page-title">Products</div>
         <div class="search-row">
           <input class="input" id="p-search" placeholder="Search all columns — title, vendor, UPC…">
+          <label class="check-row" style="margin:0"><input type="checkbox" id="p-default"><span>New media, default variant</span></label>
           <button class="btn btn-primary" id="p-new">New product</button>
         </div>
         <div id="pager-top"></div>
@@ -129,6 +134,11 @@ export class ProductsPage {
     }
     this._buildHead(options);
 
+    this.c.querySelector("#p-default").addEventListener("change", (e) => {
+      this.filters.default_variant = e.target.checked ? "true" : "";
+      this.page = 1;
+      this._load();
+    });
     this.c
       .querySelector("#p-new")
       .addEventListener("click", () => this._openNew());
@@ -480,6 +490,17 @@ _openManual(cat, used) {
         });
         this._selects.push(select);
         fth.appendChild(select.el);
+      } else if (col.filter === "range") {
+        const sel = document.createElement("select");
+        sel.className = "input filter-input";
+        sel.innerHTML = RANGES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+        sel.addEventListener("change", () => {
+          this.filters[col.key] = sel.value;
+          this.page = 1;
+          this._load();
+        });
+        this._textInputs.push(sel);
+        fth.appendChild(sel);
       } else if (col.clear) {
         const btn = document.createElement("button");
         btn.className = "btn btn-ghost btn-sm";
@@ -499,6 +520,7 @@ _openManual(cat, used) {
     this.filters = {};
     this.page = 1;
     this.c.querySelector("#p-search").value = "";
+    this.c.querySelector("#p-default").checked = false;
     this._textInputs.forEach((i) => {
       i.value = "";
     });
@@ -578,6 +600,8 @@ _openManual(cat, used) {
         <td class="num">${p.variants.length}</td>
         <td class="num">${priceRange(p.variants)}</td>
         <td class="num">${totalQty(p.variants)}</td>
+        <td>${Fmt.date(p.created_at)}</td>
+        <td>${Fmt.date(p.updated_at)}</td>
         <td><button class="btn btn-ghost btn-sm" data-id="${esc(p.product_id)}">View</button></td>
       </tr>`,
       )
@@ -737,7 +761,8 @@ _openManual(cat, used) {
       ["vendor", "Vendor", p.vendor],
       ["product_type", "Product type", p.product_type],
       ["handle", "Handle", p.handle],
-      ["category", "Category (name)", p.category_name],
+      ["category", "Category (name)", (p.category_name || "").split(" > ").pop()
+        || cats.find((c) => c.category_id === p.category_id)?.category.split(" > ").pop() || ""],
       ["type", "Type", p.type],
       ["upc", "UPC", p.upc],
       ["release_date", "Release date", p.release_date],
@@ -746,11 +771,11 @@ _openManual(cat, used) {
     ];
     const VF = (v) => [
       ...(() => {
-        const [e, c, a] = (v.title || "").split(" | ");
+        const { e, c, a } = splitVariantTitle(v.title);
         return [
-          ["edition", "Edition", e || "Standard"],
-          ["color", "Color", c || ""],
-          ["attributes", "Attributes", a || ""],
+          ["edition", "Edition", e],
+          ["color", "Color", c],
+          ["attributes", "Attributes", a],
         ];
       })(),
       ["upc", "UPC", v.upc],
@@ -770,6 +795,10 @@ _openManual(cat, used) {
     const vblock = (v) => `
       <div class="form-grid" data-vid="${esc(v.variant_id)}" data-iid="${esc(v.inventory_item_id)}" data-mid="${esc(v.media_id)}" data-barcode="${esc(v.barcode)}"
            style="margin-bottom:16px">
+        <div style="grid-column:1/-1;display:flex;align-items:center;gap:8px">
+          <span class="muted mono" style="font-size:11px;opacity:.6">Variant ${esc(v.variant_id || "new")}</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-af>Autofill</button></div>
+        <div class="af-pick" style="grid-column:1/-1"></div>
         ${VF(v).map((f) => {
           const h = inp(...f);
           return ["edition", "color", "attributes"].includes(f[0])
@@ -781,6 +810,7 @@ _openManual(cat, used) {
       </div>`;
     const body = document.createElement("div");
     body.innerHTML = `
+      ${isNew ? "" : `<div class="muted mono" style="font-size:11px;opacity:.6;margin-bottom:8px">Product ${esc(p.product_id)}</div>`}
       <div class="form-grid" id="edit-product">
         ${PF.map((f) => (SEL[f[0]] ? sel(...f, SEL[f[0]]) : inp(...f))).join("")}
         <div class="input-group">
@@ -795,7 +825,7 @@ _openManual(cat, used) {
           </select>
         </div>
       </div>
-      <div class="section-label" id="vhead">Variants ${needNew && !isNew ? '<button type="button" class="btn btn-ghost btn-sm" id="autofill">Auto-fill from WebAMI</button>' : ""}
+      <div class="section-label" id="vhead"><span class="vlabel">Variants</span>
         <button type="button" class="btn btn-ghost btn-sm" id="addv">Add variant</button></div>
       <div id="variants">${(needNew ? [{}] : p.variants).map(vblock).join("")}</div>`;
     body.addEventListener("click", async (e) => {
@@ -812,6 +842,10 @@ _openManual(cat, used) {
       } catch (err) {
         Toast.error(err.message);
       }
+    });
+    body.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-af]");
+      if (b) autofill(b.closest("[data-vid]"));
     });
     body.querySelector("#addv").addEventListener("click", () => {
       body.querySelector("#variants").insertAdjacentHTML("beforeend", vblock({}));
@@ -850,7 +884,7 @@ _openManual(cat, used) {
       return out;
     };
 
-    const save = async (btn) => {
+    const collect = () => {
       const product = changed(body.querySelector("#edit-product"));
       ["tags", "genres"].forEach((k) => {
         if (k in product)
@@ -897,6 +931,11 @@ _openManual(cat, used) {
         product.upc = "";
         product.release_date = "";
       }
+      return { product, variants };
+    };
+
+    const save = async (btn) => {
+      const { product, variants } = collect();
       if (!Object.keys(product).length && !variants.length)
         return Modal.close();
       const label = btn.textContent;
@@ -911,60 +950,176 @@ _openManual(cat, used) {
         this._load();
         if (onSaved) onSaved();
       } catch (e) {
+        if (/already in use/i.test(e.message) && product.handle && !isNew) {
+          try {
+            const { product: ex } = await API.get(
+              `/api/products/by-handle/${encodeURIComponent(product.handle)}`);
+            if (ex && ex.product_id !== p.product_id) {
+              return this._handleConflict(p, product, variants, ex);
+            }
+          } catch (e2) {
+            Toast.error(e2.message);
+            btn.disabled = false;
+            btn.textContent = label;
+            return;
+          }
+        }
         Toast.error(e.message);
         btn.disabled = false;
         btn.textContent = label;
       }
     };
 
-    const autofill = async () => {
-      try {
-        const { items } = await API.get(
-          `/api/products/${encodeURIComponent(p.product_id)}/webami-suggestions`,
-        );
-        const c = items[0];
-        if (!c) return Toast.info("No suggestion");
-        const s = c.suggested;
-        const row = body.querySelector('[data-vid=""]');
-        const set = (n, val) => {
-          const i = row.querySelector(`[name="${n}"]`);
-          if (i && val != null && val !== "" && val !== "None") i.value = val;
-        };
-        set("edition", s.edition);
-        set("color", s.color);
-        set("attributes", s.attributes);
-        set("upc", c.upc || p.upc);
-        set("description", c.description);
-        set("release_date", c.release_date);
-        set("image_url", c.image_url);
+    const apply = (fn) => {
+      const els = [...body.querySelectorAll("[name]")];
+      els.forEach((i) => { i.style.outline = ""; i.title = ""; });
+      const before = els.map((i) => i.value);
+      fn();
+      let n = 0;
+      els.forEach((i, k) => {
+        if (i.value !== before[k]) {
+          n++;
+          i.style.outline = "2px solid var(--orange)";
+          i.title = `was: ${before[k] || "(empty)"}`;
+        }
+      });
+      Toast.info(`Autofill changed ${n} field${n === 1 ? "" : "s"}`);
+      applyOpts();
+    };
+    const applyRaw = (c, row) => {
+      const s = c.suggested;
+      const set = (n, val) => {
+        const i = row.querySelector(`[name="${n}"]`);
+        if (i && val != null && val !== "" && val !== "None") i.value = val;
+      };
+      set("edition", s.edition);
+      set("color", s.color);
+      set("attributes", s.attributes);
+      set("upc", c.upc || p.upc);
+      set("description", c.description);
+      set("release_date", c.release_date);
+      if (!p.images?.length) set("image_url", c.image_url);
+      if (!row.getAttribute("data-vid")) {
         const old = p.variants[0];
         if (old) set("inventory_quantity", old.inventory_quantity);
         row.dataset.mid = old?.media_id || p.images?.[0]?.media_id || "";
         row.dataset.barcode = old?.barcode || "";
-        set("weight", toLb(c.weight, c.weight_unit) ?? 0);
-        const t = body.querySelector('#edit-product [name="title"]');
-        if (s.title && t) t.value = s.title;
-        const pf = (n) => body.querySelector(`#edit-product [name="${n}"]`);
-        const art = c.canon_artist;
-        if (art) pf('vendor').value = art;
-        if (c.genres && !pf('genres').value.trim())
-          pf("genres").value = c.genres.split(",").join(", ");
-        const df = c.defaults || {};
-        if (df.type && !pf("type").value.trim()) pf("type").value = df.type;
-        if (df.product_type) pf("product_type").value = df.product_type;
-        if (df.category) pf("category").value = df.category;
-        if (df.tags && !pf("tags").value.trim()) pf("tags").value = df.tags;
-        const h = makeHandle(pf("vendor").value, pf("title").value,
-          pf("type").value || pf("product_type").value);
-        if (h) pf("handle").value = h;
-        if (c.price != null) {
-          set("cost", c.price.toFixed(2));
-          set("price", (c.price / 0.66).toFixed(2));
-        }
-      } catch (e) {
-        Toast.error(e.message);
+      }
+      set("weight", toLb(c.weight, c.weight_unit) ?? 0);
+      const t = body.querySelector('#edit-product [name="title"]');
+      if (s.title && t) t.value = s.title;
+      const pf = (n) => body.querySelector(`#edit-product [name="${n}"]`);
+      if (!row.getAttribute("data-vid")) pf("upc").value = "";
+      const art = c.canon_artist;
+      if (art) pf("vendor").value = art;
+      if (c.genres && !pf("genres").value.trim())
+        pf("genres").value = c.genres.split(",").join(", ");
+      const df = c.defaults || {};
+      if (df.type && !pf("type").value.trim()) pf("type").value = df.type;
+      if (df.product_type) pf("product_type").value = df.product_type;
+      const setCat = (name) => {
+        const sel = pf("category"), n = String(name || "").split(" > ").pop();
+        if (!n) return;
+        if (![...sel.options].some((o) => o.value === n)) sel.add(new Option(n, n));
+        sel.value = n;
+      };
+      if (df.category) setCat(df.category);
+      if (!pf("category").value) {
+        const k = cats.find((x) => x.name === pf("type").value
+          || x.product_type === pf("product_type").value);
+        if (k) setCat(k.category);
+      }
+      if (df.tags && !pf("tags").value.trim()) pf("tags").value = df.tags;
+      const h = makeHandle(pf("vendor").value, pf("title").value,
+        pf("type").value || pf("product_type").value);
+      if (h) pf("handle").value = h;
+      if (c.price != null && !row.getAttribute("data-vid")) {
+        set("cost", c.price.toFixed(2));
+        set("price", (c.price / 0.66).toFixed(2));
       }
     };
+
+    const localFill = (row) => {
+      const pr = body.querySelector("#edit-product");
+      const pf = (n) => pr.querySelector(`[name="${n}"]`);
+      const set = (r, n, val) => {
+        const i = r.querySelector(`[name="${n}"]`);
+        if (i && !i.value.trim() && val) i.value = val;
+      };
+      const c = cats.find((x) => x.name === pf("type").value || x.product_type === pf("product_type").value);
+      if (c) {
+        set(pr, "type", c.name);
+        set(pr, "product_type", c.product_type);
+        set(pr, "tags", `New, ${c.name}`);
+        const cs = pf("category"), n = c.category.split(" > ").pop();
+        if (!cs.value) {
+          if (![...cs.options].some((o) => o.value === n)) cs.add(new Option(n, n));
+          cs.value = n;
+        }
+      }
+      set(row, "edition", "Standard");
+      set(row, "upc", p.upc);
+      set(row, "release_date", p.release_date);
+      const cost = parseFloat(row.querySelector('[name="cost"]').value);
+      if (cost > 0) set(row, "price", (cost / 0.66).toFixed(2));
+      const h = makeHandle(pf("vendor").value, pf("title").value, pf("type").value || pf("product_type").value);
+      if (h) pf("handle").value = h;
+    };
+
+    const choose = async (c, row) => {
+      apply(() => applyRaw(c, row));
+      const u = (c.used_by || []).find((x) => x.product_id !== p.product_id);
+      if (!u) return;
+      let ex;
+      try { ex = await API.get(`/api/products/${encodeURIComponent(u.product_id)}`); }
+      catch (e) { return Toast.error(e.message); }
+      const { product, variants } = collect();
+      this._handleConflict(p, product, variants, ex, {
+        msg: `UPC ${c.upc} is already on "${ex.title}". Is this the same product?`,
+        onNo: openSelf, onCancel: openSelf });
+    };
+
+    const autofill = async (row) => {
+      const box = row.querySelector(".af-pick");
+      const btn = row.querySelector("[data-af]");
+      if (btn.disabled) return;
+      box.innerHTML = "";
+      let items = [];
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>Autofilling…';
+      try {
+        if (!isNew) {
+          const vid = row.getAttribute("data-vid");
+          try {
+            ({ items } = await API.get(`/api/products/${encodeURIComponent(p.product_id)}/webami-suggestions`
+              + (vid ? `?variant_id=${encodeURIComponent(vid)}` : "")));
+          } catch (e) { Toast.error(e.message); }
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Autofill";
+      }
+      if (!items.length) return apply(() => localFill(row));
+      const ok = items.filter((c) => c.artist_match);
+      const strong = ok.filter((c) => c.upc_match);
+      const auto = items.length === 1 && ok.length ? ok[0] : strong.length === 1 ? strong[0] : null;
+      if (auto) return choose(auto, row);
+      box.innerHTML = `<div class="ev-list">${items.map((c, i) => `
+        <div class="ev-item" data-pick="${i}" style="cursor:pointer">
+          <span>${esc(c.title)} — ${esc(c.artist || "")}</span>
+          <span class="mono muted">${esc(c.upc)}</span>
+          ${c.upc_match ? '<span class="badge badge-new">UPC match</span>' : ""}
+          ${c.artist_match ? "" : '<span class="badge badge-error">Artist differs</span>'}
+          ${c.used_by && c.used_by.length ? '<span class="badge badge-used">UPC on other variant</span>' : ""}
+        </div>`).join("")}</div>`;
+      box.onclick = (e) => {
+        const t = e.target.closest("[data-pick]");
+        if (!t) return;
+        box.innerHTML = "";
+        choose(items[+t.dataset.pick], row);
+      };
+    };
+
     const afBtn = body.querySelector("#autofill");
     if (afBtn) afBtn.addEventListener("click", autofill);
 
@@ -995,10 +1150,9 @@ _openManual(cat, used) {
       const g = pf2("genres").closest(".input-group");
       g.style.display = gm ? "" : "none";
       body.querySelectorAll("[data-opt]").forEach((x) => { x.style.display = show ? "" : "none"; });
-      const af = body.querySelector("#autofill");
-      if (af) af.style.display = show ? "" : "none";
       body.querySelector("#addv").style.display = show ? "" : "none";
-      body.querySelector("#vhead").firstChild.textContent = show ? "Variants " : "";
+      const vl = body.querySelector("#vhead .vlabel");
+      if (vl) vl.style.display = show ? "" : "none";
     };
     pf2("type").addEventListener("change", (e) => {
       const c = cats.find((x) => x.name === e.target.value);
@@ -1013,6 +1167,15 @@ _openManual(cat, used) {
     pf2("title").addEventListener("input", applyOpts);
     body.querySelector("#addv").addEventListener("click", applyOpts);
     applyOpts();
+    if (!pf2("category").value) {
+      const c = cats.find((x) => (pf2("type").value && x.name === pf2("type").value)
+        || (pf2("product_type").value && x.product_type === pf2("product_type").value));
+      if (c) {
+        const n = c.category.split(" > ").pop(), s = pf2("category");
+        if (![...s.options].some((o) => o.value === n)) s.add(new Option(n, n));
+        s.value = n;
+      }
+    }
 
     if (prefill) {
       let row = prefill.variantId
@@ -1034,7 +1197,7 @@ _openManual(cat, used) {
         pf2("title").dispatchEvent(new Event("input"));
     }
 
-    Modal.open({
+    const openSelf = () => Modal.open({
       title: isNew ? "New product" : `Edit: ${p.title}`,
       body,
       width: "96vw",
@@ -1044,8 +1207,129 @@ _openManual(cat, used) {
         { label: "Cancel", onClick: Modal.close },
       ],
     });
+    openSelf();
+  }
 
-    if (afBtn) autofill().then(applyOpts);
+  async _handleConflict(p, product, variants, ex, o = {}) {
+    const back = o.onCancel || (() => this._openEdit(p));
+    const cur = { ...p, ...product };
+    const parts = splitVariantTitle;
+    const nz = (s) => String(s || "").trim().toLowerCase();
+    const cmpV = (a, b) => {
+      const A = parts(a.title), B = parts(b.title);
+      const eq = (x, y) => nz(x) === nz(y);
+      const upc = a.upc && b.upc ? (a.upc === b.upc ? "same" : "diff") : "n/a";
+      return { e: eq(A.e, B.e), c: eq(A.c, B.c), a: eq(A.a, B.a), upc };
+    };
+    const score = (m) => (m.upc === "same" ? 10 : 0) + m.e + m.c + m.a;
+    const mark = (ok) => `<span style="color:var(--${ok ? "green" : "orange"})">${ok ? "✓" : "≠"}</span>`;
+    const cell = (v, ok) => `${esc(v || "—")} ${mark(ok)}`;
+    const vt = (o) => esc(o.variants.map((v) => v.title || "—").join(" · ") || "—");
+    const same = await new Promise((res) => {
+      const body = document.createElement("div");
+      body.innerHTML = `<div class="muted">${esc(o.msg || "Handle already in use. Is this the same product?")}</div>
+        <div class="table-wrap" style="margin-top:12px"><table class="variants-table">
+        <thead><tr><th></th><th>Current</th><th>Existing</th></tr></thead><tbody>
+        ${[["Title", "title"], ["Vendor", "vendor"], ["Handle", "handle"], ["Type", "type"],
+           ["Category", "category_name"], ["UPC", "upc"]].map(([l, k]) =>
+          `<tr><td>${l}</td><td>${esc(cur[k] || "—")}</td><td>${esc(ex[k] || "—")}</td></tr>`).join("")}
+        <tr><td>Variants</td><td>${vt(cur)}</td><td>${vt(ex)}</td></tr>
+        </tbody></table></div>`;
+      Modal.open({ title: "Product already exists", body, width: "900px", buttons: [
+        { label: "Yes - same product", cls: "btn-primary", onClick: () => res(true) },
+        { label: "No - new product", onClick: () => res(false) },
+        { label: "Cancel", onClick: () => { res(null); back(); } },
+      ] });
+    });
+    if (same === null) return;
+
+    if (same === false) {
+      if (o.onNo) return o.onNo();
+      const h = prompt("New handle for this product:", `${product.handle}-2`);
+      if (!h) return this._openEdit(p);
+      try {
+        await API.put(`/api/products/${encodeURIComponent(p.product_id)}`,
+          { product: { ...product, handle: h.trim() }, variants });
+        Modal.close();
+        Toast.success("Saved as new product");
+        this._load();
+      } catch (e) { Toast.error(e.message); }
+      return;
+    }
+
+    const cv = variants.find((v) => !v.id) || variants[0];
+    const { handle, ...prod } = product;
+    const cvT = cv?.title ?? p.variants[0]?.title;
+    const cvU = cv?.upc ?? p.variants[0]?.upc;
+    const cvv = { title: cvT, upc: cvU };
+    const scores = ex.variants.map((x) => score(cmpV(cvv, x)));
+    const best = Math.max(...scores, 0);
+    const def = Math.max(0, scores.indexOf(best));
+    const ncv = parts(cvT);
+    const body = document.createElement("div");
+    body.innerHTML = `
+      <div class="muted">Current variant</div>
+      <div class="ev-list" style="margin:6px 0 12px"><div class="ev-item">
+        <span>${esc(cv?.title || p.variants[0]?.title || "—")}</span>
+        <span class="mono muted">${esc(cv?.upc || "no UPC")}</span>
+        <span class="muted">cost ${esc(cv?.cost ?? "—")} · price ${esc(cv?.price ?? "—")}</span></div></div>
+      <div class="muted">Existing variants (select merge target)</div>
+      <div class="table-wrap" style="margin-top:6px"><table class="variants-table">
+        <thead><tr><th></th><th>Edition</th><th>Color</th><th>Attributes</th><th>UPC</th>
+          <th class="num">Cost</th><th class="num">Price</th><th class="num">Qty</th><th>Match</th></tr></thead>
+        <tbody>
+        <tr style="background:var(--bg-raised)"><td>new</td>
+          <td>${esc(ncv.e)}</td><td>${esc(ncv.c || "—")}</td><td>${esc(ncv.a || "—")}</td>
+          <td class="mono">${esc(cvU || "—")}</td>
+          <td class="num">${esc(cv?.cost ?? "—")}</td><td class="num">${esc(cv?.price ?? "—")}</td><td></td><td></td></tr>
+        ${ex.variants.map((x, i) => {
+          const m = cmpV(cvv, x), t = parts(x.title);
+          const full = m.e && m.c && m.a;
+          return `<tr>
+          <td><input type="radio" name="tv" value="${i}" ${i === def ? "checked" : ""}></td>
+          <td>${cell(t.e, m.e)}</td><td>${cell(t.c, m.c)}</td><td>${cell(t.a, m.a)}</td>
+          <td class="mono">${esc(x.upc || "—")} ${m.upc === "n/a" ? "" : mark(m.upc === "same")}</td>
+          <td class="num">${Fmt.price(x.cost)}</td><td class="num">${Fmt.price(x.price)}</td>
+          <td class="num">${x.inventory_quantity ?? 0}</td>
+          <td>${m.upc === "same" ? '<span class="badge badge-new">UPC match</span>'
+            : full ? '<span class="badge badge-active">Same title</span>'
+            : '<span class="badge badge-used">Different</span>'}</td></tr>`;
+        }).join("")}</tbody></table></div>
+      <div id="tv-note" class="muted" style="margin-top:8px"></div>`;
+    const finish = async (vs) => {
+      try {
+        await API.put(`/api/products/${encodeURIComponent(ex.product_id)}`,
+          { product: prod, variants: vs });
+        await API.delete(`/api/products/${encodeURIComponent(p.product_id)}`);
+        const fresh = await API.get(`/api/products/${encodeURIComponent(ex.product_id)}`);
+        Modal.close();
+        this._load();
+        this._openEdit(fresh);
+      } catch (e) { Toast.error(e.message); }
+    };
+    const strip = ({ id, inventory_item_id, media_id, barcode, image_url,
+                     inventory_quantity, ...rest } = {}) => rest;
+    Modal.open({ title: "Merge or add variant?", body, width: "900px", buttons: [
+      { label: "Merge into selected", cls: "btn-primary", onClick: () => {
+        const m = ex.variants[+body.querySelector("[name=tv]:checked").value];
+        const c = cmpV(cvv, m);
+        if (c.upc === "diff" && !confirm("UPCs differ. Merge anyway (UPC will be overwritten)?")) return;
+        if (!(c.e && c.c && c.a) && !confirm("Variant titles differ. Merge anyway (title will be overwritten)?")) return;
+        finish(cv && m ? [{ id: m.variant_id, ...strip(cv) }] : []);
+      } },
+      { label: "New variant", onClick: () => {
+        if (!cv) return Toast.error("No variant data");
+        const dup = ex.variants.find((x) => {
+          const m = cmpV({ title: cv.title, upc: cv.upc }, x);
+          return m.e && m.c && m.a;
+        });
+        if (dup) return Toast.error("Same Edition | Color | Attributes already exists - merge or change the title");
+        finish([{ ...strip(cv),
+          inventory_quantity: cv.inventory_quantity ?? p.variants[0]?.inventory_quantity ?? 0,
+          ...(ex.images?.length ? {} : { image_url: p.images?.[0]?.url }) }]);
+      } },
+      { label: "Cancel", onClick: back },
+    ] });
   }
 
   async _openMatch(p, search = false) {

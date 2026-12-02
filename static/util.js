@@ -1,3 +1,6 @@
+const COLOR_RE = /\bvinyl\b|picture disc|zoetrope|^\d+-inch/i;
+const ATTR_RE = /^\d{3}g\b|\d+\s*lp'?s\b|\b(import|bonus|poster|booklet|sticker|lithograph|gatefold|signed|download|box set|insert|calendar|photo|mono|extended play|die-cut|mask cover)\b/i;
+
 export function el(html) {
   const t = document.createElement('template');
   t.innerHTML = html.trim();
@@ -77,3 +80,13 @@ export function variantTitle(edition, color, attrs) {
 }
 
 export const WEBAMI_URL = 'https://webami.aent.com';
+
+export function splitVariantTitle(t) {
+  const [e, ...rest] = String(t || "").split(" | ");
+  let c = "", a = "";
+  for (const x of rest) {
+    if (!c && COLOR_RE.test(x) && !ATTR_RE.test(x.split(",")[0])) c = x;
+    else a = a ? `${a}, ${x}` : x;
+  }
+  return { e: e || "Standard", c, a };
+}

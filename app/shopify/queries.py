@@ -66,7 +66,7 @@ def bulk_products_query(cfg: dict, search: str | None = None) -> str:
     return f"""{{
   products{args} {{
     edges {{ node {{
-      id title vendor status tags handle updatedAt productType
+      id title vendor status tags handle createdAt updatedAt productType
       category {{ id name }}
       {product_mf}
       media {{ edges {{ node {{ id preview {{ image {{ url }} }} }} }} }}

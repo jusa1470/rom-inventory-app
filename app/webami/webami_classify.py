@@ -3,10 +3,18 @@ Pure functions; imports only the helper."""
 import re
 
 from app.webami.webami_helper import (
-    _ATTR_SET, _COLOR_ONLY, _COLOR_WORDS, _ED_SET, _FEAT, _IGNORE_KW, norm, with_inch)
+    _ATTR_SET, _ATTRS, _COLOR_ONLY, _COLOR_WORDS, _ED_SET, _EDITIONS, _FEAT, _IGNORE_KW, norm, with_inch)
 
 
 # ── keyword matching (Shopify variant vs WebAMI product) ─────────────
+
+_kw_re = lambda xs: re.compile(r"(?i)(?<!\w)(?:%s)(?!\w)" % "|".join(
+    re.escape(x) for x in sorted(xs, key=len, reverse=True)))
+
+_A_RE, _E_RE = _kw_re(_ATTRS), _kw_re(_EDITIONS)
+
+_tidy = lambda s: re.sub(r"(?i)^(?:with|and|plus)\s+|\s+(?:with|and|plus)$", "",
+                         re.sub(r"\s+", " ", s).strip(" ,&-/+")).strip()
 
 def _kn(f: str) -> str:
     return re.sub(r"\s+vinyl$", "", norm(f))
@@ -57,7 +65,7 @@ _COUNTRY = {
 }
 _ALIAS = {"iex": "Indie Exclusive", "ie": "Indie Exclusive"}
 _SKIP_BR = re.compile(r"explicit|soundtrack|\bost\b|\bvol\b|\bpart\b|\bfeat|^\s*rsd\s*$|colou?r[- ]in[- ]colou?r", re.I)
-_KEEP = re.compile(r"original\s+(?:\w+\s+){0,3}?(?:score|soundtrack|cast recording)", re.I)
+_KEEP = re.compile(r"original\s+(?:\w+\s+){0,3}?(?:score|soundtrack|cast recording)|live\b(?!\s+edition)", re.I)
 _HALF = re.compile(r"half\s+(\w+)\s*/\s*half\s+(\w+)", re.I)
 _XP = re.compile(r"explicit\s+(?:content|cover|lyrics|version|artwork)"
                  r"(?:\s*/\s*(?:content|cover|lyrics|version|artwork))*", re.I)
@@ -97,17 +105,17 @@ def _desc_color(d: str):
             ws.append(x)
         if ws:
             return " ".join(ws), True
-    m = re.search(r"((?:[A-Za-z&\-]+\s+){1,3})(?:double[- ]|triple[- ])?(?:lp|vinyl)\b[^.]*?pressing", d, re.I)
+    m = re.search(r"((?:[A-Za-z&\-]+\s+){1,8})(?:double[- ]|triple[- ])?(?:lp|vinyl)\b[^.]*?pressing", d, re.I)
     if m:
         ws = _suffix([x for x in m.group(1).split() if x.lower() != "colored"])
         if ws:
             return " ".join(ws), False
-    m = re.search(r"((?:[A-Za-z&\-]+\s+){1,3})(?:variant|colou?r)\b", d, re.I)
+    m = re.search(r"((?:[A-Za-z&\-]+\s+){1,8})(?:variant|colou?r)\b", d, re.I)
     if m:
         ws = _suffix(m.group(1).split())
         if ws:
             return " ".join(ws), False
-    for m in re.finditer(r"((?:[A-Za-z&\-]+\s+){1,5})vinyl\b", d, re.I):
+    for m in re.finditer(r"((?:[A-Za-z&\-]+\s+){1,8})vinyl\b", d, re.I):
         ws = _suffix([x for x in m.group(1).split() if x.lower() not in ("colored", "coloured", "color", "colour")])
         if ws:
             return " ".join(ws), False
@@ -142,13 +150,15 @@ def suggest_parts(w: dict) -> dict:
     parts = re.split(r"\s+-\s+", re.sub(r"[\[\(][^\]\)]*[\]\)]", " ", t), maxsplit=1)
     base = re.sub(r"\s+", " ", parts[0]).strip()
     tail = parts[1].strip() if len(parts) > 1 else ""
+    if re.fullmatch(r"(?i)various(\s+artists?)?|v/?a\.?", tail):
+        tail = ""
     ed: list[str] = []
     unk: list[str] = []
     keeps: list[str] = []
     at: list[str] = []
     cols: list[str] = []
     st = {"imp": False, "cc": None, "col": False, "pic": False, "wt": None,
-          "anniv": None, "gen": None, "inch": None}
+          "anniv": None, "gen": None, "inch": None, "lps": None}
 
     def addat(x):
         sg = lambda s: re.sub(r"s$", "", norm(s))
@@ -176,6 +186,19 @@ def suggest_parts(w: dict) -> dict:
         m = re.match(r'(?i)^(?<!bonus )(\d+)\s*(?:"|”|-?\s*inch|in)\s*(?:vinyl|single|ep)?$', f)
         if m and not re.search(r"(?i)bonus", f):
             st["inch"] = f"{m.group(1)}-inch"
+            return
+        m = re.fullmatch(r"(\d+)\s*x?\s*lps?", f, re.I)
+        if m:
+            st["lps"] = int(m.group(1))
+            return
+        if re.fullmatch(r"(?i)various(\s+artists?)?|v/?a\.?", f):
+            return
+        m = re.fullmatch(r"(?i)(\d+)\s*x?\s*lp'?s?", f)
+        if m:
+            st["lps"] = int(m.group(1))
+            return
+        if re.search(r"(?i)\b(poster|booklet|sticker|lithograph|insert|calendar|photo\s*card)s?\b", f):
+            addat(_cap(f))
             return
         m = re.match(r"(.*?)\s*-\s*import$", f, re.I)
         if m or n == "import":
@@ -279,12 +302,18 @@ def suggest_parts(w: dict) -> dict:
         take(c)
     cn = []
     for x, raw in unk:
-        # if (cols or st["col"]) and len(x.split()) <= 3 and not re.search( ChatGPT suggestion
         if (cols or st["col"]) and norm(x) != "vinyl" and len(x.split()) <= 3 and not re.search(
-                r"\d|edition|remaster|reissue|series|version", x, re.I):
+                r"\d|edition|remaster|reissue|series|version|\blps?\b|lp's|poster|booklet|sticker|lithograph|book\b|photo|card|calendar|signed|insert|bonus|gatefold|download", x, re.I):
             cn.append(x)
         elif raw:
             ed.append(x)
+
+    for i, x in enumerate(ed):
+        for a in _A_RE.findall(x):
+            addat(a)
+        ed[i] = _tidy(_A_RE.sub(" ", x))
+    cols += [x for x in ed if x and _COLOR_ONLY.match(x)]
+    ed[:] = [x for x in ed if x and not _COLOR_ONLY.match(x)]
 
     # 3. description: editions and colors only (plus a few attribute patterns below)
     if not st["anniv"]:
@@ -300,6 +329,9 @@ def suggest_parts(w: dict) -> dict:
             base = base[: -len(c)].strip()
 
     # color
+    zoe = re.search(r"zoetrope", f"{t} {ft} {d}", re.I)
+    if zoe or re.search(r"picture\s+disc", f"{t} {ft}", re.I):
+        st["pic"] = True
     nb = lambda x: None if not x or x.lower() == "black" else x
     fcol = nb(_join(cols, hint))
     dcol, bio = _desc_color(d)
@@ -325,6 +357,17 @@ def suggest_parts(w: dict) -> dict:
         if eco:
             c = f"{c} Eco".strip()
     if c:
+        ed += _E_RE.findall(c)
+        for a in _A_RE.findall(c):
+            addat(a)
+        if re.search(r"(?i)\blimited\b", c):
+            ed.append("Limited Edition")
+        m = re.search(r"(?i)\b(\d{3})[\s-]?(?:g|gm|grams?)\b", c)
+        if m:
+            st["wt"] = st["wt"] or f"{m.group(1)}g"
+        c = re.sub(r"(?i)\blimited\b|\b\d{3}[\s-]?(?:g|gm|grams?)\b", " ", c)
+        c = _tidy(_E_RE.sub(" ", _A_RE.sub(" ", c))) or None
+    if c:
         c = re.sub(r"(?i)^((the|a|an|in|on|with|of|and)\s+)+", "", c).strip() or None
     if c:
         c = re.sub(r"(?i)\s+and\s+", " & ", c)
@@ -332,8 +375,7 @@ def suggest_parts(w: dict) -> dict:
         c = re.sub(r"(?i)^.*\bon\s+(?=\S)", "", c).strip()
         c = re.sub(r"(?i)^\d+\s*-?\s*(lp|cd)s?(\s+set)?\s*", "", c).strip()
     if st["pic"]:
-        color = "Zoetrope Picture Disc Vinyl" if re.search("zoetrope", t + d, re.I) \
-            else "Picture Disc Vinyl"
+        color = "Zoetrope Picture Disc Vinyl" if zoe else "Picture Disc Vinyl"
     elif c:
         color = _cap(c) + (" Bio-Vinyl" if bio and use_d else " Vinyl")
     else:
@@ -355,12 +397,18 @@ def suggest_parts(w: dict) -> dict:
     if "deluxe edition" in nr and "limited edition" in nr:
         rest = [x for x in rest if norm(x) not in ("deluxe edition", "limited edition")]
         rest.insert(0, "Deluxe Limited Edition")
+    lim = any(norm(x) == "limited edition" for x in rest) and (ann or len(rest) > 1)
+    if lim:
+        rest = [x for x in rest if norm(x) != "limited edition"]
     if ann and [norm(x) for x in rest] == ["deluxe edition"]:
         head = [re.sub(r" Edition$", "", ann) + " Deluxe Edition"]
     else:
         if ann and (rest or ex):
             ann = re.sub(r" Edition$", "", ann)
         head = ([ann] if ann else []) + rest
+    if lim and head and not re.match(r"(?i)limited\b", head[0]):
+        head[0] = "Limited " + head[0] + (
+            "" if re.search(r"(?i)\b(edition|series|version|exclusive)$", head[0]) else " Edition")
     edition = " - ".join(head + ex) or "Standard"
 
     # attributes
@@ -372,6 +420,8 @@ def suggest_parts(w: dict) -> dict:
     n = 0
     if m and vin:
         n = int(m.group(1)) if m.group(1) else {"double": 2, "triple": 3}[m.group(2).lower()]
+    if vin and st["lps"]:
+        n = max(n, st["lps"])
     extra: list[str] = []
     if re.search(r"digital download with bonus tracks", d, re.I):
         extra.append("Digital Download with Bonus Tracks")

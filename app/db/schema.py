@@ -39,6 +39,8 @@ MIGRATIONS: list[str] = [
         type          TEXT,
         upc           TEXT,
         release_date  TEXT,
+        created_at    TEXT DEFAULT (datetime('now')),
+        updated_at    TEXT DEFAULT (datetime('now')),
         last_synced   TEXT DEFAULT (datetime('now'))
     );
 

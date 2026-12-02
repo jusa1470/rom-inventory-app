@@ -28,7 +28,7 @@ from app.db.webami_products import (
     get_unresolved_items, save_webami_product, get_webami_product_by_id, ignore_product,
     list_unmatched_variants, good_match, reset_webami_products,
     drop_from_match_cache, suggest_local, decorate_candidates, shopify_candidates, search_shopify,
-    fuzzy_shopify, fuzzy_webami
+    fuzzy_shopify, fuzzy_webami, format_ok,
 )
 from app.webami.webami_classify import kw_eval, suggest_parts, variant_kws, variant_title
 
@@ -76,7 +76,7 @@ __all__: list[str] = [
     "get_unresolved_items", "save_webami_product", "get_webami_product_by_id", "ignore_product",
     "list_unmatched_variants", "good_match", "reset_webami_products",
     "drop_from_match_cache", "suggest_local", "decorate_candidates", "shopify_candidates", "search_shopify",
-    "fuzzy_shopify", "fuzzy_webami",
+    "fuzzy_shopify", "fuzzy_webami", "format_ok",
     
     # Webami classify functions
     "kw_eval", "suggest_parts", "variant_kws", "variant_title",

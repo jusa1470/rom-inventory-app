@@ -4,6 +4,9 @@ from app.db.connection import get_conn, rows, transaction
 from app.webami.webami_helper import norm
 
 
+_VARIOUS = {"various", "various artist", "various artists", "v/a", "v.a."}
+
+
 def list_aliases() -> list[dict]:
     return rows(get_conn().execute(
         "SELECT alias, canonical FROM artist_aliases "
@@ -17,6 +20,8 @@ def alias_map() -> dict[str, str]:
 
 def canon(name, amap: dict | None = None) -> str:
     amap = alias_map() if amap is None else amap
+    if key(name).lower().rstrip(".") in {v.rstrip(".") for v in _VARIOUS}:
+        return "Various Artists"
     return amap.get(key(name), (name or "").strip())
 
 

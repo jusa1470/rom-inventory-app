@@ -23,3 +23,27 @@ Missing page needs help
 Prices
     - show a key for increasing/decreasing prices colors
     - what does needs review mean?
+
+
+1. show some sort of loading when i click autofill
+2. if no other color is specified but "Colored Vinyl" is present, use that as the color
+3. when autofilling and no upc, make sure to transfer the quantity, price, cost, and image to the variant
+4. ignore D2C and remove it from titles
+5. be consistent with characters - ex. in webami "Todd Rundgren’s Runt" became "Todd RundgrenΓÇÖs Runt" in the app
+6. "Import (Japan)", "Japan Import", "Import Japan" should all end up as an attribute "Import (Japan)"
+7. there are times when keywords in the description aren't used - the title and features keywords are but the unique keywords in description are ignored but shouldn't be
+8. images should be pulled from webami - when i merge a new variant onto an existing product, the existing variant already has its image but the new variant does not and should be pulled in
+9. after clicking autofill on a new variant, the red box outline showing changed fields goes away on other variants but i want it to stay for all 
+10. the "New media, default variant" filter should filter not just on the deafult variant and media type, but also on new products (ie. product title does not end in "- U" and product tags does not contain "Used")
+11. in Missing on the Variants tab, only show missing fields for the media categories that are new and not used - remove Description from the fields because they don't all have that
+12. in Missing on the Products tab, show these fields for non new media categories
+   1. used media: Title, Vendor, Product type, MF type, MF genres, Category, Mismatched, Price
+   2. non media: Title, Vendor, Product type, MF type, Category, Mismatched, Price, Image, UPC
+13. in Matches, add a new only filter which only shows non used products
+
+
+
+General rules:
+1. Only new media products get variants - all used media and non media shouldn't have variant edit options or show variants
+2. for new media variants
+    a. 

@@ -10,11 +10,12 @@ SHOPIFY_API_VERSION = "2026-10"
 SHOPIFY_BULK_POLL_SECONDS = 2
 
 WEBAMI_BASE_URL = os.environ.get("RECORDSYNC_WEBAMI_URL", "https://webami.aent.com")
+WEBAMI_MATCH_MIN = 0.7
 WEBAMI_PAGE_SIZE = 250
+WEBAMI_TITLE_MIN = 0.8
 WEBAMI_WORKERS_START = 4
 WEBAMI_WORKERS_MIN = 1
 WEBAMI_WORKERS_MAX = 20
-WEBAMI_MATCH_MIN = 0.7
 
 # Must exactly match a redirect URL registered on the Shopify app.
 OAUTH_REDIRECT_URI = os.environ.get(
@@ -40,6 +41,8 @@ Record Cleaning Kits,Record Cleaning Kits,Electronics > Audio > Audio Accessorie
 Record Sleeves,Record Sleeves,Electronics > Audio > Audio Accessories > Turntable Accessories > Record Sleeves,gid://shopify/TaxonomyCategory/el-2-1-9-7,"Bags / Sleeves,Vinyl Accessories"
 Headphones,Headphones,Electronics > Audio > Audio Components > Headphones & Headsets > Headphones,gid://shopify/TaxonomyCategory/el-2-2-7-1,Headphones
 Media Players,Media Players,Electronics > Audio > Audio Players & Recorders,gid://shopify/TaxonomyCategory/el-2-3,Media Player Accessories
+Books,Books,Media > Books > Print Books,gid://shopify/TaxonomyCategory/me-1-3,Books
+CD Players,CD Players,Electronics > Audio > Audio Players & Recorders > Handheld Players & Recorders > Portable CD Players,gid://shopify/TaxonomyCategory/el-2-3-2-2,Media Player Accessories
 Other,Other,Uncategorized,gid://shopify/TaxonomyCategory/na,*
 """
 

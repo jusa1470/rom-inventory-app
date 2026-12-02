@@ -25,9 +25,21 @@ def sim(a, b) -> float:
     return SequenceMatcher(None, a, b).ratio() if a and b else 0.0
 
 
-def good_match(s_title, s_vendor, w_title, w_artist) -> bool:
-    return (sim(simplify(s_title), simplify(w_title)) >= config.WEBAMI_MATCH_MIN
-            and sim(s_vendor, w_artist) >= config.WEBAMI_MATCH_MIN)
+def good_match(s_title, s_vendor, w_title, w_artist, amap=None) -> bool:
+    amap = alias_map() if amap is None else amap
+    return (norm(canon(s_vendor, amap)) == norm(canon(w_artist, amap))
+            and sim(simplify(s_title), simplify(w_title)) >= config.WEBAMI_TITLE_MIN)
+
+
+def match_score(p: dict, w: dict) -> tuple[float, bool]:
+    """(score, upc_hit). UPC overlap = strong boost; no overlap = neutral."""
+    mine = {p.get("upc"), *(v.get("upc") for v in p.get("variants") or [])} - {None, ""}
+    theirs = {w.get("upc")}
+    if w.get("id"):
+        theirs |= {r[0] for r in get_conn().execute(
+            "SELECT value FROM webami_product_ids WHERE product_id=? AND kind='upc'", (w["id"],))}
+    hit = bool(mine & theirs)
+    return sim(simplify(p["title"]), simplify(w["title"])) + (2 if hit else 0), hit
 
 
 # ── order item resolution / product storage ──────────────────────────
@@ -135,11 +147,12 @@ def suggest_local(p: dict, idx: dict | None = None) -> list[dict]:
             seen.add(w["id"])
             wa = canon(w["artist"], amap)
             if format_ok(stype, w["product_type"]) and good_match(
-                    p["title"], pv, w["title"], wa):
+                    p["title"], pv, w["title"], wa, amap):
                 missing, extra = kw_eval(p, w)
                 if missing:
                     continue
-                out.append({**w, "kw_extra": extra,
+                sc, hit = match_score(p, w)
+                out.append({**w, "kw_extra": extra, "score": sc, "upc_match": hit,
                             "tier": 1 if w["wmsid"] else 3,
                             "source": "orders" if w["wmsid"] else "order line only",
                             "artist_match": key(pv) == key(wa),
@@ -168,7 +181,7 @@ def decorate_candidates(variant_id: str, cands: list[dict]) -> None:
                 (w["id"],))}
         marks = ",".join("?" * len(upcs))
         w["used_by"] = rows(conn.execute(
-            "SELECT p.title, v.title AS variant_title, v.variant_id FROM shopify_variants v "
+            "SELECT p.product_id, p.title, v.title AS variant_title, v.variant_id FROM shopify_variants v "
             f"JOIN shopify_products p ON p.product_id=v.product_id "
             f"WHERE v.upc IN ({marks}) AND v.variant_id != ?",
             [*upcs, variant_id or ""]).fetchall())

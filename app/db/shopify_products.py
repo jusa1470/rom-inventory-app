@@ -18,10 +18,19 @@ SORT_COLUMNS: dict[str, str] = {
              "WHERE v.product_id = shopify_products.product_id)",
     "qty": "(SELECT COALESCE(SUM(v.inventory_quantity), 0) FROM shopify_variants v "
            "WHERE v.product_id = shopify_products.product_id)",
+    "created": "created_at",
+    "updated": "updated_at",
 }
 TEXT_FILTERS: dict[str, str] = {"title": "title", "vendor": "vendor"}
 VALUE_FILTERS: dict[str, str] = {"status": "status", "category": "category_name", "type": "type"}
 LIST_FILTERS: dict[str, str] = {"genres": "genres", "tags": "tags"}
+
+_DEFAULT_MEDIA = (
+    "COALESCE(type, product_type) IN ('Vinyl','CD','Cassette') "
+    "AND TRIM(title) NOT LIKE '% - U' "
+    "AND (',' || LOWER(REPLACE(COALESCE(tags,''),' ','')) || ',') NOT LIKE '%,used,%' "
+    "AND EXISTS (SELECT 1 FROM shopify_variants v WHERE v.product_id=shopify_products.product_id "
+    "AND COALESCE(v.title,'') IN ('','Default Title'))")
 
 _P_COLS = ("title", "vendor", "status", "product_type", "handle",
            "category_id", "category_name", "type", "upc", "release_date")
@@ -124,6 +133,8 @@ def save_shopify_product(p: dict) -> None:
             "type": _mf(p, "type"),
             "upc": norm_code(_mf(p, "upc")),
             "release_date": _mf(p, "release_date"),
+            "created_at": p.get("createdAt"),
+            "updated_at": p.get("updatedAt"),
         })
         conn.execute(
             "UPDATE shopify_products SET last_synced=datetime('now') WHERE product_id=?",
@@ -214,6 +225,13 @@ def list_products(
                 "(" + " OR ".join(f"instr(',' || {col} || ',', ?) > 0" for _ in vals) + ")")
             params += [f",{v}," for v in vals]
 
+    for key, col in (("created", "created_at"), ("updated", "updated_at")):
+        days = filters.get(key)
+        if days:
+            clauses.append(f"datetime({col}) >= datetime('now', ?)")
+            params.append(f"-{int(days[0])} days")
+    if filters.get("default_variant"):
+        clauses.append(_DEFAULT_MEDIA)
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     order = SORT_COLUMNS.get(sort, SORT_COLUMNS["title"])
     order_dir = "DESC" if direction == "desc" else "ASC"
