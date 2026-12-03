@@ -23,33 +23,21 @@ class Items(BaseModel):
     items: list[Item]
 
 
-class Rev(BaseModel):
-    kind: Kind
-    ids: list[str]
-    on: bool = True
-
-
 class Push(BaseModel):
     keys: list[str] | None = None
 
 
 @router.get("")
-def missing(kind: Kind = "products", q: str | None = None, review: bool = False,
+def missing(kind: Kind = "products", q: str | None = None,
             fields: list[str] | None = Query(None), page: int = Query(1, ge=1),
             per_page: int = Query(50, ge=1, le=200)):
-    res = db.list_missing(kind, fields or [], q.strip() if q else "", page, per_page, review)
+    res = db.list_missing(kind, fields or [], q.strip() if q else "", page, per_page)
     return {**res, "page": page, "per_page": per_page}
 
 
 @router.post("/stage")
 def stage(body: Items):
     db.mq_set([i.model_dump() for i in body.items if i.field and (i.value or "").strip()])
-    return {"ok": True}
-
-
-@router.post("/review")
-def review(body: Rev):
-    db.mq_review(body.kind, body.ids, body.on)
     return {"ok": True}
 
 
@@ -66,6 +54,15 @@ def queue_remove(body: Items):
 
 def _do_product(client, cfg, cats, pid, f):
     f = {k: v.strip() for k, v in f.items() if (v or "").strip()}
+    price, image = f.pop("price", None), f.pop("image", None)
+    if price:
+        vs = [{"id": v["variant_id"], "price": price}
+              for v in db.get_product_detail(pid)["variants"]
+              if float(v["price"] or 0) <= 0]
+        if vs:
+            client.update_variants(pid, vs, cfg)
+    if image:
+        client.upload_image(pid, image)
     if "genres" in f:
         f["genres"] = [g.strip() for g in f["genres"].split(",") if g.strip()]
     if "category" in f:
@@ -138,7 +135,6 @@ def queue_push(body: Push = Push(), creds: dict = Depends(get_creds)):
         if t[0] == "p":
             db.update_local(t[1], res, [])
             db.mq_remove([{"kind": "products", "id": t[1]}])
-            db.mq_review("products", [t[1]], False)
             pushed += 1
         else:
             vs, errs = res
@@ -149,7 +145,6 @@ def queue_push(body: Push = Push(), creds: dict = Depends(get_creds)):
                 if id_ in errs:
                     continue
                 db.mq_remove([{"kind": "variants", "id": id_}])
-                db.mq_review("variants", [id_], False)
                 pushed += 1
     if pushed:
         sync_after_push(creds)

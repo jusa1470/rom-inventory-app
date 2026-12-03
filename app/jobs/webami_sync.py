@@ -121,12 +121,14 @@ def _sync(job_id, base_url, username, password) -> dict:
     return {"status": status, "synced": synced, "errors": errors}
 
 
-def run_webami_resolve(job_id: str, base_url: str, username: str, password: str, refetch: bool = False) -> dict:
+def run_webami_resolve(job_id: str, base_url: str, username: str, password: str, refetch: bool = False, update_existing: bool = False) -> dict:
     try:
         client = WebamiClient(base_url, username, password)
         if refetch:
             update(job_id, message="Clearing WebAMI products…")
             db.reset_webami_products()
+        elif update_existing:
+            db.mark_all_stale()
         errors = _resolve(client, job_id)
     except Exception as exc:
         db.log_sync("webami_resolve", "error", str(exc))

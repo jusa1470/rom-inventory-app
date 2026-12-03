@@ -267,7 +267,7 @@ def delete_variant(product_id: str, variant_id: str, creds: dict = Depends(get_c
 
 
 @router.get("/{product_id}/webami-suggestions")
-def webami_suggestions(product_id: str, search: bool = False, variant_id: str | None = None, creds: dict = Depends(get_creds)):
+def webami_suggestions(product_id: str, search: bool = False, variant_id: str | None = None, upc: str | None = None, creds: dict = Depends(get_creds)):
     p = db.get_product_detail(product_id)
     if not p:
         raise HTTPException(404, "Product not found")
@@ -276,8 +276,12 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
         return {"items": []}
     v = next((x for x in p["variants"] if x["variant_id"] == variant_id), None)
     p["variant_title"] = v["title"] if v else None
+    upc = (upc or "").strip()
+    if upc:
+        p["upc"] = upc
+        v = {**(v or {}), "upc": upc}
     cands = db.suggest_local(p)
-    if search or not any(c["tier"] == 1 for c in cands):
+    if search or upc or not any(c["tier"] == 1 for c in cands):
         stype = p.get("type") or p.get("product_type") or ""
         fmt = WEBAMI_FMT.get(stype, "")
         try:

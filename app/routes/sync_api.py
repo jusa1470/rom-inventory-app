@@ -68,10 +68,10 @@ def get_sync_log(limit: int = Query(15, ge=1, le=200)):
 # Webami
 
 @router.post("/webami-products")
-def start_webami_resolve(refetch: bool = False, creds: dict = Depends(get_creds)):
+def start_webami_resolve(refetch: bool = False, update: bool = False, creds: dict = Depends(get_creds)):
     return _launch(creds, _WM, "WebAMI Products", jobs.run_webami_resolve,
                config.WEBAMI_BASE_URL, creds["webami_username"], creds["webami_password"],
-               refetch, also=("WebAMI Sync",))
+               refetch, update, also=("WebAMI Sync",))
 
 
 @router.post("/prices")

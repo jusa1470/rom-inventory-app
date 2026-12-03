@@ -1,3 +1,5 @@
+from typing import Any
+
 from app import config
 from app.db.artists import canon
 from app.db.connection import get_conn, rows, transaction
@@ -18,10 +20,9 @@ FIELDS = {
                  "AND i.media_id=v.media_id AND COALESCE(i.url,'')!='')",
         "price": _NUM("v.price"), "cost": _NUM("v.cost"), "weight": _NUM("v.weight"),
         "release_date": _E("v.release_date"), "upc": _E("v.upc"),
-        "description": _E("v.description"),
     },
 }
-OPTIONAL = {"description"}  # only checked when explicitly selected
+OPTIONAL = set()
 
 
 def _wm(c, upc):
@@ -64,23 +65,34 @@ def _mm_sql():
 
 
 def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
-                 per_page: int = 50, review: bool = False) -> dict:
+                 per_page: int = 50) -> dict:
     conn = get_conn()
     flags = FIELDS[kind]
     media = "COALESCE(p.type, p.product_type) IN ('Vinyl','CD','Cassette')"
+    used = ("(TRIM(p.title) LIKE '%- U' OR (',' || LOWER(REPLACE(COALESCE(p.tags,''),' ','')) "
+            "|| ',') LIKE '%used%')")
+    nonmed = "COALESCE(p.type, p.product_type, '') NOT IN ('Vinyl','CD','Cassette')"
+    pv = "FROM shopify_variants x WHERE x.product_id=p.product_id"
     flags = {**flags, "genres": f"({media} AND {flags['genres']})",
-             "mismatch": _mm_sql()} if kind == "products" else flags
+             "mismatch": _mm_sql(),
+             "price": f"(({used} OR {nonmed}) AND EXISTS (SELECT 1 {pv} "
+                      "AND COALESCE(CAST(x.price AS REAL),0)<=0))",
+             "image": f"({nonmed} AND NOT EXISTS (SELECT 1 FROM shopify_images i "
+                      "WHERE i.product_id=p.product_id AND COALESCE(i.url,'')!=''))",
+             "upc": f"({nonmed} AND COALESCE(TRIM(p.upc),'')='' AND NOT EXISTS "
+                    f"(SELECT 1 {pv} AND COALESCE(x.upc,'')!=''))",
+             } if kind == "products" else flags
     use = [f for f in fields if f in flags] or [f for f in flags if f not in OPTIONAL]
     sel = ", ".join(f"({flags[f]}) AS f_{f}" for f in flags)
     where = "(" + " OR ".join(flags[f] for f in use) + ")"
+    if kind == "variants":
+        where += (" AND COALESCE(p.type, p.product_type) IN ('Vinyl','CD','Cassette')"
+                  " AND TRIM(p.title) NOT LIKE '%- U'"
+                  " AND (',' || LOWER(REPLACE(COALESCE(p.tags,''),' ','')) || ',') NOT LIKE '%used%'")
     params: list = []
     if q:
         where += " AND (p.title LIKE ? OR p.vendor LIKE ?)"
         params = [f"%{q}%"] * 2
-    idc = "p.product_id" if kind == "products" else "v.variant_id"
-    if review:
-        where += f" AND EXISTS (SELECT 1 FROM missing_review m WHERE m.kind=? AND m.id={idc})"
-        params.append(kind)
     if kind == "products":
         frm = "FROM shopify_products p"
         cols = ("p.product_id AS id, p.product_id, p.title, p.vendor, NULL AS variant_id, "
@@ -94,14 +106,17 @@ def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
         cols = ("v.variant_id AS id, p.product_id, p.title, p.vendor, v.variant_id, "
                 "v.title AS variant_title, p.type AS ptype, p.product_type AS pptype, v.upc AS u")
         order = "p.title COLLATE NOCASE, v.rowid"
-    total = conn.execute(f"SELECT COUNT(*) {frm} WHERE {where}", params).fetchone()[0]
+    try:
+        total = conn.execute(f"SELECT COUNT(*) {frm} WHERE {where}", params).fetchone()[0]
+    except Exception:
+        print("MISSING SQL:", f"SELECT COUNT(*) {frm} WHERE {where}")
+        raise
     items = rows(conn.execute(
         f"SELECT {cols}, {sel} {frm} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
         [*params, per_page, (max(page, 1) - 1) * per_page]).fetchall())
     staged: dict = {}
     for r in conn.execute("SELECT id, field, value FROM missing_queue WHERE kind=?", (kind,)):
         staged.setdefault(r["id"], {})[r["field"]] = r["value"]
-    revs = {r[0] for r in conn.execute("SELECT id FROM missing_review WHERE kind=?", (kind,))}
     idx = None
     for r in items:
         r["missing"] = [f for f in flags if r.pop(f"f_{f}")]
@@ -140,7 +155,6 @@ def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
             sug = {**{k: v for k, v in fb.items() if k in r["missing"]}, **sug}
         r["suggest"] = sug
         r["staged"] = staged.get(r["id"], {})
-        r["review"] = r["id"] in revs
     return {"items": items, "total": total}
 
 

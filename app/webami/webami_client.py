@@ -192,6 +192,17 @@ def parse_product(page: str) -> dict:
     }
 
 
+def parse_search_grid(page: str) -> list[dict]:
+    out = []
+    for li in BeautifulSoup(page, "lxml").select("li[data-upc]"):
+        t = li.select_one("a.aec-listlink")
+        a = li.select_one("li.aec-grid-artist a")
+        f = li.select_one("span.aec-salescat")
+        out.append({"upc": li["data-upc"], "title": _txt(t), "artist": _txt(a),
+                    "format": _txt(f)})
+    return out
+
+
 def parse_search(page: str) -> list[dict]:
     soup = BeautifulSoup(page, "lxml")
     return [{
@@ -257,7 +268,7 @@ class WebamiClient:
                 continue
             r.raise_for_status()
             self.limiter.success(time.monotonic() - start)
-            return r.text
+            return r.content.decode("utf-8", errors="replace")
         raise RuntimeError("WebAMI: throttled or session rejected")
 
     def list_new_orders(self, known: set[str], redo: set[str] = frozenset()) -> list[dict]:
@@ -310,6 +321,18 @@ class WebamiClient:
             "https://ac.aent-m.com/api/s24ac", {"q": upc, "mod": "AP", "tid": 1}))
 
     def search_site(self, title: str, artist: str, fmt: str, extra: str = "") -> list[dict]:
-        return parse_search(self._get("/search", {
-            "mod": "AP", "q": f"{simplify(title)} {artist} {extra}".strip(),
-            "ft": FORMATS.get(fmt, fmt)}))
+        q = simplify(title)
+        ft = FORMATS.get(fmt, fmt)
+        seen, out = set(), []
+        for params in ({"q": f"{q} {artist}".strip(), "ft": ft},
+                       {"q": q, "ft": ft},
+                       {"q": q}):
+            if not ft:
+                params.pop("ft")
+            for r in parse_search_grid(self._get("/search", {"mod": "AP", **params})):
+                if r["upc"] not in seen:
+                    seen.add(r["upc"])
+                    out.append(r)
+            if find_match(out, title, artist, fmt):
+                break
+        return out

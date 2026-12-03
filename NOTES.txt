@@ -1,49 +1,34 @@
+Running app: python -m app.main 
+
 For syncing DB:
-- Before push: sqlite3 inventory.db ".dump" | iconv -f UTF-8 -t UTF-8 > inventory.sql
-- After pull: sqlite3 inventory.db < inventory.sql
+- PC: ./sync_db.bat
+- Mac: ./sync_db.sh
 
 
-ToDo:
-Variant name suggestion
-    - putting "180-Gram" and "Gatefold" in the color but it shouldn't be
-    - putting " - With Full Album Digital Download Card" in the edition but it shouldn't be
-    - it parsed out iex but put Coke Bottle back in the title when it should be a color "R is for Rocket (IEX) Coke Bottle"
-    - "Heavyweight Black Vinyl" -> should be "Heavyweight Vinyl"
-    - Malicia - Ltd Edition incl. 6 Tarot Cards [Import] -> not recognizing Ltd Edition as Limited Edition and 6 Tarot Cards should be in attributes
-    - got Clear Vinyl but not the other colors "clear color LPs in lime yellow, red, and blue"
-    - "Live in..." should be part of title not edition
-    - "(Various Artists)" as part of the title ended up as a color but it shouldn't be part of the title at all
 
-IN PROGRESS
-Missing page needs help
-    - get all fields that could be missing
-    - allow for multiple fixes at once or selected/shown get fixed
-    - if unsure, allow for a "needs review" status to be set and then reviewed later
-
-Prices
-    - show a key for increasing/decreasing prices colors
-    - what does needs review mean?
-
-
-1. show some sort of loading when i click autofill
-2. if no other color is specified but "Colored Vinyl" is present, use that as the color
-3. when autofilling and no upc, make sure to transfer the quantity, price, cost, and image to the variant
-4. ignore D2C and remove it from titles
-5. be consistent with characters - ex. in webami "Todd Rundgren’s Runt" became "Todd RundgrenΓÇÖs Runt" in the app
-6. "Import (Japan)", "Japan Import", "Import Japan" should all end up as an attribute "Import (Japan)"
-7. there are times when keywords in the description aren't used - the title and features keywords are but the unique keywords in description are ignored but shouldn't be
-8. images should be pulled from webami - when i merge a new variant onto an existing product, the existing variant already has its image but the new variant does not and should be pulled in
-9. after clicking autofill on a new variant, the red box outline showing changed fields goes away on other variants but i want it to stay for all 
-10. the "New media, default variant" filter should filter not just on the deafult variant and media type, but also on new products (ie. product title does not end in "- U" and product tags does not contain "Used")
-11. in Missing on the Variants tab, only show missing fields for the media categories that are new and not used - remove Description from the fields because they don't all have that
-12. in Missing on the Products tab, show these fields for non new media categories
-   1. used media: Title, Vendor, Product type, MF type, MF genres, Category, Mismatched, Price
-   2. non media: Title, Vendor, Product type, MF type, Category, Mismatched, Price, Image, UPC
-13. in Matches, add a new only filter which only shows non used products
 
 
 
 General rules:
-1. Only new media products get variants - all used media and non media shouldn't have variant edit options or show variants
-2. for new media variants
-    a. 
+1. Category/Type Groups and Definitions:
+    a. Media: Vinyl, CD, and Cassette
+    b. New: Products where product title not like "%- U" exactly (not "% - U")
+            and product tags not like "%used%" exactly (not "%,used,%)
+    c. Used: Products where product title ends in "- U" exactly (not " - U")
+            or product tags includes "used" exactly (not ",used,")
+    d. Non Media: Anything not Vinyl, CD, or Cassette
+2. Only products that are New and Media get variants - all used and non media shouldn't have variant edit options or show variants
+
+1. New Media
+    a. Product Required Fields: Title, Product Type, Vendor, Category, Tags (New, Vinyl/CD/Cassette), MF Type
+    b. Product Optional Fields: MP Genres
+    c. Variant Required Fields: Title, Price, Cost per item, Weight, Weight Unit, Release Date, MF UPC
+    d. Variant Optional Fields: Image, Variant Tags, Description
+2. Used Media
+    a. Product Required Fields: Title (ending in "- U"), Product Type, Vendor, Category, Tags (Used, Vinyl/CD/Cassette), MF Type, Price
+    b. Product Optional Fields: Image, Cost per item
+    c. No Variant
+3. Non Media
+    a. Product Required Fields: Title, Product Type, Vendor, Category, MF Type, Price, Cost per item
+    b. Product Optional Fields: Image, Weight, Weight Unit, MF UPC
+    c. No Variant

@@ -64,7 +64,7 @@ def norm(s) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
-_IGNORE_KW = {"black", "vinyl", "lp", "standard", "none", "explicit"}
+_IGNORE_KW = {"black", "vinyl", "lp", "standard", "none", "explicit", "d2c"}
 _COLOR_ONLY = re.compile(
     rf"^(?:{_COLOR_RE}|\d{{3}}[\s-]?g(?:rams?|m)?(?:\s+{_COLOR_RE})?|picture\s+disc|zoetrope)$", re.I)
 _ATTR_SET = {norm(a) for a in _ATTRS}

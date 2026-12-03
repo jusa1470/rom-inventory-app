@@ -26,7 +26,7 @@ from app.db.webami_orders import (
 )
 from app.db.webami_products import (
     get_unresolved_items, save_webami_product, get_webami_product_by_id, ignore_product,
-    list_unmatched_variants, good_match, reset_webami_products,
+    list_unmatched_variants, good_match, reset_webami_products, mark_all_stale,
     drop_from_match_cache, suggest_local, decorate_candidates, shopify_candidates, search_shopify,
     fuzzy_shopify, fuzzy_webami, format_ok,
 )
@@ -74,7 +74,7 @@ __all__: list[str] = [
     
     # Webami product functions
     "get_unresolved_items", "save_webami_product", "get_webami_product_by_id", "ignore_product",
-    "list_unmatched_variants", "good_match", "reset_webami_products",
+    "list_unmatched_variants", "good_match", "reset_webami_products", "mark_all_stale",
     "drop_from_match_cache", "suggest_local", "decorate_candidates", "shopify_candidates", "search_shopify",
     "fuzzy_shopify", "fuzzy_webami", "format_ok",
     

@@ -323,7 +323,10 @@ export class MatchesPage {
         },
         {
           label: "Search WebAMI",
-          onClick: async () => {
+          onClick: async (btn) => {
+            const label = btn.textContent;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner"></span>Searching…';
             try {
               const { items } = await API.get(
                 `/api/products/${encodeURIComponent(p.product_id)}/webami-suggestions?search=true&variant_id=${encodeURIComponent(p.variant_id)}`,
@@ -331,13 +334,15 @@ export class MatchesPage {
               items.length
                 ? this._match(p, items)
                 : Toast.info("No search results");
-            } catch (e) {
-              Toast.error(e.message);
-            }
+              } catch (e) {
+                Toast.error(e.message);
+              }
+              btn.disabled = false;
+              btn.textContent = label;
+            },
           },
-        },
-        {
-          label: "Ignore",
+          {
+            label: "Ignore",
           onClick: async () => {
             await API.post(
               `/api/matches/${encodeURIComponent(p.variant_id)}/ignore`,

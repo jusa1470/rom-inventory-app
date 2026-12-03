@@ -39,6 +39,9 @@ def kw_eval(p: dict, w: dict) -> tuple[list[str], list[str]]:
     need = variant_kws(p["variant_title"])
     strict = kws(w.get("title")) | kws(w.get("features"))
     have = strict | kws(w.get("description"))
+    if "rsd exclusive" in have:
+        have |= {k for k in need if k.startswith("rsd")}
+        strict -= {"rsd exclusive"} if any(k.startswith("rsd") for k in need) else set()
     return sorted(need - have), sorted(strict - need)
 
 
@@ -70,6 +73,7 @@ _HALF = re.compile(r"half\s+(\w+)\s*/\s*half\s+(\w+)", re.I)
 _XP = re.compile(r"explicit\s+(?:content|cover|lyrics|version|artwork)"
                  r"(?:\s*/\s*(?:content|cover|lyrics|version|artwork))*", re.I)
 _EXP = re.compile(r"[\[\(]?\s*explicit(?:\s+(?:content|cover|lyrics|version|artwork))*\s*[\]\)]?", re.I)
+_D2C = re.compile(r"(?i)[\[\(]\s*d2c[^\]\)]*[\]\)]|\s+-\s+d2c\b(?:\s+exclusive)?|\bd2c\b(?:\s+exclusive)?")
 _GENERIC = re.compile(
     r"^(?:the\s+)?(?:very\s+|ultimate\s+|absolute\s+|essential\s+|definitive\s+)?"
     r"(?:best(?:\s+of)?|greatest(?:\s+hits)?|(?:#?\d+\s+)?(?:number\s+(?:ones?|1)(?:\s+hits)?|hits)|"
@@ -105,6 +109,11 @@ def _desc_color(d: str):
             ws.append(x)
         if ws:
             return " ".join(ws), True
+    m = re.search(r"colou?rs?:\s*([^.;]{1,80})", d, re.I)
+    if m:
+        ws = _suffix(re.sub(r"(?i)\s+and\s+", " & ", m.group(1)).split())
+        if ws:
+            return " ".join(ws), False
     m = re.search(r"((?:[A-Za-z&\-]+\s+){1,8})(?:double[- ]|triple[- ])?(?:lp|vinyl)\b[^.]*?pressing", d, re.I)
     if m:
         ws = _suffix([x for x in m.group(1).split() if x.lower() != "colored"])
@@ -144,7 +153,7 @@ def _join(cols: list[str], hint: str = ""):
 
 def suggest_parts(w: dict) -> dict:
     """Suggested product title, edition, color, attributes from a WebAMI product."""
-    cl = lambda s: _HALF.sub(r"Half \1 & Half \2", _EXP.sub(" ", _XP.sub(" ", s or "")))
+    cl = lambda s: _HALF.sub(r"Half \1 & Half \2", _EXP.sub(" ", _XP.sub(" ", _D2C.sub(" ", s or ""))))
     t, d, ft = cl(w.get("title")), cl(w.get("description")), cl(w.get("features"))
     hint = ""
     parts = re.split(r"\s+-\s+", re.sub(r"[\[\(][^\]\)]*[\]\)]", " ", t), maxsplit=1)
@@ -157,12 +166,22 @@ def suggest_parts(w: dict) -> dict:
     keeps: list[str] = []
     at: list[str] = []
     cols: list[str] = []
-    st = {"imp": False, "cc": None, "col": False, "pic": False, "wt": None,
+    st = {"imp": False, "cc": None, "col": False, "cv": False, "pic": False, "wt": None,
           "anniv": None, "gen": None, "inch": None, "lps": None}
 
     def addat(x):
         sg = lambda s: re.sub(r"s$", "", norm(s))
-        if x and sg(x) not in {sg(y) for y in at}:
+        if not x:
+            return
+        gf = lambda s: sg(s) in ("gatefold", "gatefold lp jacket")
+        if gf(x):
+            i = next((k for k, y in enumerate(at) if gf(y)), None)
+            if i is None:
+                at.append(x)
+            elif sg(x) == "gatefold lp jacket":
+                at[i] = x
+            return
+        if sg(x) not in {sg(y) for y in at}:
             at.append(x)
 
     def setann(m):
@@ -177,6 +196,7 @@ def suggest_parts(w: dict) -> dict:
             return
         if n in ("colored vinyl", "coloured vinyl"):
             st["col"] = True
+            st["cv"] = True
             return
         if re.search(r"picture disc|zoetrope", f, re.I):
             st["pic"] = True
@@ -200,11 +220,11 @@ def suggest_parts(w: dict) -> dict:
         if re.search(r"(?i)\b(poster|booklet|sticker|lithograph|insert|calendar|photo\s*card)s?\b", f):
             addat(_cap(f))
             return
-        m = re.match(r"(.*?)\s*-\s*import$", f, re.I)
-        if m or n == "import":
+        if re.search(r"(?i)\bimport\b", f) and len(f.split()) <= 4:
             st["imp"] = True
-            if m and m.group(1).strip():
-                st["cc"] = _COUNTRY.get(norm(m.group(1)), m.group(1).strip())
+            cc = re.sub(r"\s+", " ", re.sub(r"(?i)\bimport\b|[()\-:]", " ", f)).strip()
+            if cc:
+                st["cc"] = _COUNTRY.get(norm(cc), cc)
             return
         if re.search(r"\d+\s*lp\s*\+\s*7\b", f, re.I):
             addat("Bonus 7-inch Vinyl")
@@ -283,6 +303,7 @@ def suggest_parts(w: dict) -> dict:
             take(tail)
         elif not tw:
             st["col"] = True
+            st["cv"] = st["cv"] or bool(re.search(r"(?i)colou?red", tail))
         elif re.search(r"(?i)\b(vinyl|lp)$", tail) or all(x.lower() in _CV for x in tw):
             tc = " ".join(tw)
         else:
@@ -300,6 +321,9 @@ def suggest_parts(w: dict) -> dict:
     # 2. features field
     for c in re.split(r"[;,/]", re.sub(r"^\(|\)$", "", ft.strip())):
         take(c)
+    for c in dict.fromkeys(_FEAT.findall(d)):
+        if not _COLOR_ONLY.match(c) and not re.match(r"\d{3}[\s-]?g", c, re.I):
+            take(c)
     cn = []
     for x, raw in unk:
         if (cols or st["col"]) and norm(x) != "vinyl" and len(x.split()) <= 3 and not re.search(
@@ -342,7 +366,9 @@ def suggest_parts(w: dict) -> dict:
     elif fcol and dcol and {x.lower() for x in fcol.split()} <= {x.lower() for x in dcol.split()}:
         c, use_d = dcol, True
     elif fcol:
-        c = fcol
+        have = {x.lower() for x in fcol.split()}
+        new = [x for x in (dcol or "").split() if x.lower() not in have and x.lower() not in ("&", "and")]
+        c = " ".join([fcol, *new])
     else:
         c, use_d = dcol, True
     hc = nb(re.sub(r"\s+", " ", re.sub(r"\s*\+\s*", " & ", hint)).strip())
@@ -379,7 +405,7 @@ def suggest_parts(w: dict) -> dict:
     elif c:
         color = _cap(c) + (" Bio-Vinyl" if bio and use_d else " Vinyl")
     else:
-        color = "None"
+        color = "Colored Vinyl" if st["cv"] else "None"
 
     # edition
     ann = st["anniv"]
@@ -431,6 +457,7 @@ def suggest_parts(w: dict) -> dict:
     if re.search(r"laser[- ]etch(?:ing|ed)", d, re.I):
         extra.append("Laser Etched")
     imp = ([f"Import ({st['cc']})" if st["cc"] else "Import"] if st["imp"] else [])
+    at.sort(key=lambda y: 0 if norm(y) in ("gatefold lp jacket", "gatefold") else 1)
     attrs = ([wt] if wt else []) + ([f"{n}Lp's"] if n >= 2 else []) + at + extra + imp
     base = re.sub(r"(?i)\s*[-–—]\s*(limited\s+)?\d*\s*(lp|cd|cassette)s?(\s+set)?\s*$", "", base).strip()
     art = (w.get("artist") or "").strip()

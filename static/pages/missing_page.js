@@ -5,10 +5,9 @@ import { buildPager, debounce, esc, truncCell } from "../util.js";
 const FIELDS = {
   products: [["title", "Title"], ["vendor", "Vendor"], ["product_type", "Product type"],
     ["type", "MF type"], ["genres", "MF genres"], ["category", "Category"],
-    ["mismatch", "Mismatched"]],
+    ["mismatch", "Mismatched"], ["price", "Price"], ["image", "Image"], ["upc", "UPC"]],
   variants: [["title", "Title"], ["image", "Image"], ["price", "Price"], ["cost", "Cost"],
-    ["weight", "Weight"], ["release_date", "Release date"], ["upc", "UPC"],
-    ["description", "Description"]],
+  ["weight", "Weight"], ["release_date", "Release date"], ["upc", "UPC"]],
 };
 const lab = (kind, f) => (FIELDS[kind].find(x => x[0] === f) || [, f])[1];
 const k = (kind, id) => `${kind}|${id}`;
@@ -19,8 +18,24 @@ const optsFor = (kind, f) => kind !== "products" ? null : ({
   type: OPT.type, product_type: OPT.product_type, genres: OPT.genres,
   category: OPT.categories.map(c => c.category) })[f] || null;
 const lbl = (f, x) => f === "category" ? String(x).split(" > ").pop() : x;
+const gadd = e => {
+  const s = e.target;
+  if (!s.matches("[data-gadd]") || !s.value) return;
+  const i = s.previousElementSibling;
+  const cur = i.value.split(",").map(x => x.trim()).filter(Boolean);
+  if (!cur.includes(s.value)) cur.push(s.value);
+  i.value = cur.join(", ");
+  s.value = "";
+  i.dispatchEvent(new Event("input", { bubbles: true }));
+  i.dispatchEvent(new Event("change", { bubbles: true }));
+};
 const field = (kind, f, val, attrs, ph = "enter value") => {
   const a = optsFor(kind, f);
+  if (a && f === "genres") {
+    const o = ["", ...a].map(x => `<option value="${esc(x)}">${x ? esc(x) : "+ Add genre"}</option>`).join("");
+    return `<input class="input" ${attrs} style="height:28px;min-width:0;flex:1" value="${esc(val ?? "")}" placeholder="comma separated" title="${esc(val ?? "")}">`
+      + `<select class="input" data-gadd style="height:28px;width:110px;flex:none">${o}</select>`;
+  }
   let v = val ?? "";
   if (a) {
     v = a.find(x => lbl(f, x) === lbl(f, v)) || v;
@@ -34,7 +49,7 @@ const field = (kind, f, val, attrs, ph = "enter value") => {
 
 export class MissingPage {
   constructor() {
-    this.kind = "products"; this.page = 1; this.q = ""; this.review = false;
+    this.kind = "products"; this.page = 1; this.q = "";
     this.fields = new Set(); this.sel = new Set(); this.edits = {}; this.byKey = {};
     this._request = 0;
   }
@@ -45,27 +60,27 @@ export class MissingPage {
     this.c = c;
     c.innerHTML = `
       <div class="page">
-        <div class="page-title">Missing Data</div>
-        <div class="search-row" style="align-items:center">
-          <button class="btn btn-sm" data-k="products">Products</button>
-          <button class="btn btn-sm" data-k="variants">Variants</button>
-          <input class="input" id="x-search" placeholder="Search title or vendor…" style="margin-left:12px">
-          <label class="check-row" style="margin:0 0 0 12px"><input type="checkbox" id="x-rev"><span>Needs review</span></label>
-        </div>
-        <div class="search-row" id="x-fields" style="flex-wrap:wrap"></div>
-        <div class="search-row" style="flex-wrap:wrap;align-items:center">
-          <button class="btn btn-ghost btn-sm" data-a="sel">Select shown</button>
-          <button class="btn btn-ghost btn-sm" data-a="desel">Deselect all</button>
-          <button class="btn btn-ghost btn-sm" data-a="stsel">Stage selected</button>
-          <button class="btn btn-ghost btn-sm" data-a="stall">Stage all shown</button>
-          <button class="btn btn-ghost btn-sm" data-a="rvon">Mark selected for review</button>
-          <button class="btn btn-ghost btn-sm" data-a="rvoff">Clear review</button>
-          <button class="btn btn-primary btn-sm" data-a="queue">Review queue (<span id="x-count">0</span>)</button>
-        </div>
-        <div id="x-pager-top"></div>
+      <div class="page-title">Missing Data</div>
+      <div class="muted" style="margin:-12px 0 16px">1. Fill in values · 2. Stage them · 3. Review &amp; push to Shopify &nbsp;(red = missing, green = staged)</div>
+      <div class="search-row" style="align-items:center">
+        <button class="btn btn-sm" data-k="products">Products</button>
+        <button class="btn btn-sm" data-k="variants">Variants</button>
+        <input class="input" id="x-search" placeholder="Search title or vendor…" style="margin-left:12px">
+        <div style="flex:1"></div>
+        <button class="btn btn-primary btn-sm" data-a="queue">Review &amp; push (<span id="x-count">0</span>)</button>
+      </div>
+      <div class="muted" style="margin-bottom:6px">Show items missing:</div>
+      <div class="search-row" id="x-fields" style="flex-wrap:wrap"></div>
+      <div class="rv-bar" id="x-sel" style="position:static;margin:0 0 12px;display:none">
+        <span class="muted" id="x-seln"></span>
+        <div style="flex:1"></div>
+        <button class="btn btn-primary btn-sm" data-a="stsel">Stage selected</button>
+        <button class="btn btn-ghost btn-sm" data-a="desel">Clear selection</button>
+      </div>
+      <div id="x-pager-top"></div>
         <div class="table-wrap"><table class="variants-table fit">
           <colgroup><col style="width:3%"><col style="width:27%"><col style="width:15%"><col style="width:43%"><col style="width:12%"></colgroup>
-          <thead><tr><th></th><th>Title</th><th>Vendor</th><th>Missing</th><th></th></tr></thead>
+          <thead><tr><th><input type="checkbox" id="x-all" title="Select all shown"></th><th>Title</th><th>Vendor</th><th>Missing (fill in, then Stage)</th><th></th></tr></thead>
           <tbody id="x-body"></tbody></table></div>
         <div id="x-pager-bottom"></div>
       </div>`;
@@ -76,17 +91,20 @@ export class MissingPage {
     c.querySelector("#x-search").addEventListener("input", debounce(e => {
       this.q = e.target.value.trim(); this.page = 1; this._load();
     }));
-    c.querySelector("#x-rev").addEventListener("change", e => {
-      this.review = e.target.checked; this.page = 1; this._load();
+    c.querySelector("#x-all").addEventListener("change", e => {
+      Object.values(this.byKey).filter(r => r.kind === this.kind && r.shown)
+        .forEach(r => e.target.checked ? this.sel.add(k(r.kind, r.id)) : this.sel.delete(k(r.kind, r.id)));
+      this._load();
     });
     const body = c.querySelector("#x-body");
+    body.addEventListener("change", gadd);
     body.addEventListener("input", e => {
       const d = e.target.dataset;
       if (d.e) (this.edits[d.e] ||= {})[d.f] = e.target.value;
     });
     body.addEventListener("change", e => {
       const d = e.target.dataset;
-      if (d.s) e.target.checked ? this.sel.add(d.s) : this.sel.delete(d.s);
+      if (d.s) { e.target.checked ? this.sel.add(d.s) : this.sel.delete(d.s); this._selbar(); }
       if (d.e) (this.edits[d.e] ||= {})[d.f] = e.target.value;
     });
     body.addEventListener("click", e => {
@@ -94,7 +112,6 @@ export class MissingPage {
       if (!b) return;
       const r = this.byKey[b.dataset.key];
       if (b.dataset.st) this._stage([r]);
-      if (b.dataset.rv) this._review([r], !r.review);
     });
     c.addEventListener("click", e => {
       const a = e.target.closest("button[data-a]")?.dataset.a;
@@ -105,13 +122,19 @@ export class MissingPage {
       if (a === "desel") { this.sel.clear(); this._load(); }
       if (a === "stsel") this._stage(chosen);
       if (a === "stall") this._stage(shown);
-      if (a === "rvon") this._review(chosen, true);
-      if (a === "rvoff") this._review(chosen, false);
       if (a === "queue") this._queue();
     });
     this._tabs();
     this._count();
     await this._load();
+  }
+
+  _selbar() {
+    const bar = this.c.querySelector("#x-sel");
+    if (!bar) return;
+    const n = [...this.sel].filter(x => x.startsWith(this.kind + "|")).length;
+    bar.style.display = n ? "flex" : "none";
+    this.c.querySelector("#x-seln").textContent = `${n} selected`;
   }
 
   _tabs() {
@@ -168,7 +191,6 @@ export class MissingPage {
     try {
       const p = new URLSearchParams({ kind: this.kind, page: this.page });
       if (this.q) p.set("q", this.q);
-      if (this.review) p.set("review", "true");
       this.fields.forEach(f => p.append("fields", f));
       const data = await API.get(`/api/missing?${p}`);
       if (req !== this._request || !body.isConnected) return;
@@ -180,18 +202,20 @@ export class MissingPage {
           <td><input type="checkbox" data-s="${esc(key)}" ${this.sel.has(key) ? "checked" : ""}></td>
           <td><div class="pair"><span title="${esc(r.title)}">${esc(r.title)}</span><span class="sub" title="${esc(r.variant_title || "")}">${esc(r.variant_title || "")}</span></div>
             ${r.kind === "products" ? `<div class="muted" style="white-space:normal;line-height:1.4"><div>Category: ${esc(r.current.category || "—")}</div><div>Product type: ${esc(r.current.product_type || "—")}</div><div>Type: ${esc(r.current.type || "—")}</div></div>` : ""}
-            ${r.review ? '<span class="badge badge-used">Review</span>' : ""}</td>
+          </td>
           <td>${truncCell(r.vendor)}</td>
           <td style="white-space:normal">${r.missing.map(f => `
             <div style="display:flex;gap:6px;align-items:center;margin:2px 0">
               <span class="badge ${r.staged[f] != null ? "badge-new" : "badge-error"}" style="${BADGE}">${esc(lab(r.kind, f))}</span>
               ${field(r.kind, f, this._v(r, f), `data-e="${esc(key)}" data-f="${f}"`)}
-              ${r.current && r.current[f] ? `<span class="muted" style="flex-shrink:0;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.current[f])}">now: ${esc(r.current[f])}</span>` : ""}
+              ${r.current && r.current[f] ? `<span class="muted" style="flex-shrink:0;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.current[f])}">Current: ${esc(r.current[f])}</span>` : ""}
             </div>`).join("")}</td>
-          <td style="white-space:normal;overflow:visible"><div style="display:flex;flex-direction:column;gap:4px"><button class="btn btn-primary btn-sm" data-st="1" data-key="${esc(key)}">Stage</button>
-            <button class="btn btn-ghost btn-sm" data-rv="1" data-key="${esc(key)}">${r.review ? "Clear review" : "Needs review"}</button></div></td>
+          <td style="white-space:normal;overflow:visible"><div style="display:flex;flex-direction:column;gap:4px"><button class="btn btn-primary btn-sm" data-st="1" data-key="${esc(key)}">Stage</button></div></td>
         </tr>`;
       }).join("") : '<tr><td colspan="5" class="empty-cell">Nothing missing</td></tr>';
+      this.c.querySelector("#x-all").checked =
+        data.items.length > 0 && data.items.every(r => this.sel.has(k(r.kind, r.id)));
+      this._selbar();
       for (const id of ["#x-pager-top", "#x-pager-bottom"])
         buildPager(this.c.querySelector(id), data, pg => { this.page = pg; this._load(); });
     } catch (e) {
@@ -204,23 +228,28 @@ export class MissingPage {
     const sel = new Set();
     let items = [];
     const post = (u, b) => API.post(`/api/missing/${u}`, b).catch(e => Toast.error(e.message));
-    const load = async () => { ({ items } = await API.get("/api/missing/queue")); draw(); };
+    let first = true;
+    const load = async () => {
+      ({ items } = await API.get("/api/missing/queue"));
+      if (first) { first = false; items.forEach(i => sel.add(k(i.kind, i.id))); }
+      draw();
+    };
     const draw = () => {
       const g = new Map();
       items.forEach(i => { const key = k(i.kind, i.id); if (!g.has(key)) g.set(key, []); g.get(key).push(i); });
       const lines = [...g];
       [...sel].forEach(x => { if (!g.has(x)) sel.delete(x); });
       this.c.innerHTML = `<div class="page" id="mq">
-        <div class="page-title">Review Missing Data</div>
-        <div class="search-row">
-          <button class="btn btn-ghost btn-sm" data-a="back">‹ Back</button>
-          <button class="btn btn-ghost btn-sm" data-a="all">Select all</button>
-          <button class="btn btn-ghost btn-sm" data-a="none">Deselect all</button>
-          <button class="btn btn-ghost btn-sm" data-a="rmsel">Remove selected</button>
-          <button class="btn btn-danger btn-sm" data-a="rmall">Remove all</button></div>
+      <div class="page-title">Review Missing Data</div>
+      <div class="muted" style="margin:-12px 0 16px">Check the values, edit if needed, then push to Shopify.</div>
+      <div class="search-row" style="align-items:center">
+        <button class="btn btn-ghost btn-sm" data-a="back">‹ Back to list</button>
+        <div style="flex:1"></div>
+        ${sel.size ? `<button class="btn btn-ghost btn-sm" data-a="rmsel">Remove selected (${sel.size})</button>` : ""}
+        <button class="btn btn-ghost btn-sm" data-a="rmall">Remove all</button></div>
         <div class="table-wrap"><table class="variants-table fit">
           <colgroup><col style="width:3%"><col style="width:27%"><col style="width:58%"><col style="width:12%"></colgroup>
-          <thead><tr><th></th><th>Item</th><th>Changes</th><th></th></tr></thead><tbody>
+          <thead><tr><th><input type="checkbox" data-all="1" ${lines.length && sel.size === lines.length ? "checked" : ""}></th><th>Item</th><th>Values to push (editable)</th><th></th></tr></thead><tbody>
           ${lines.length ? lines.map(([key, fs]) => {
             const f0 = fs[0];
             const left = FIELDS[f0.kind].filter(([n]) => n !== "mismatch" && !fs.some(x => x.field === n));
@@ -239,9 +268,10 @@ export class MissingPage {
               <td><button class="btn btn-ghost btn-sm" data-rl="${esc(key)}">Remove</button></td></tr>`;
           }).join("") : '<tr><td colspan="4" class="empty-cell">Queue is empty</td></tr>'}
           </tbody></table></div>
-        <div class="rv-bar"><span class="muted">${sel.size} selected</span><div style="flex:1"></div>
-          <button class="btn btn-primary" data-a="push">Push selected (${sel.size})</button></div></div>`;
+        <div class="rv-bar"><span class="muted">${sel.size} of ${lines.length} items selected</span><div style="flex:1"></div>
+          <button class="btn btn-primary" data-a="push" ${sel.size ? "" : "disabled"}>Push ${sel.size} to Shopify</button></div></div>`;
       const root = this.c.querySelector("#mq");
+      root.addEventListener("change", gadd);
       root.addEventListener("change", async e => {
         if (e.target.matches("[data-add] > select")) {
           const w = e.target.parentElement;
@@ -249,6 +279,7 @@ export class MissingPage {
           return;
         }
         const d = e.target.dataset;
+        if (d.all) { e.target.checked ? lines.forEach(([x]) => sel.add(x)) : sel.clear(); return draw(); }
         if (d.s) { e.target.checked ? sel.add(d.s) : sel.delete(d.s); return draw(); }
         if (d.v) {
           const value = e.target.value.trim();

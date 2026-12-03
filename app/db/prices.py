@@ -12,8 +12,8 @@ def get_price_variants() -> list[dict]:
     return rows(get_conn().execute(
         f"SELECT v.variant_id, v.upc, p.title, p.vendor, {_TYPE} AS type "
         "FROM shopify_variants v JOIN shopify_products p ON p.product_id=v.product_id "
-        "WHERE v.upc IS NOT NULL AND v.upc != '' AND TRIM(p.title) NOT LIKE '% - U' "
-        "AND (',' || LOWER(REPLACE(COALESCE(p.tags,''),' ','')) || ',') NOT LIKE '%,used,%'"
+        "WHERE v.upc IS NOT NULL AND v.upc != '' AND TRIM(p.title) NOT LIKE '%- U' "
+        "AND (',' || LOWER(REPLACE(COALESCE(p.tags,''),' ','')) || ',') NOT LIKE '%used%'"
     ).fetchall())
 
 

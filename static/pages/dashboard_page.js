@@ -19,7 +19,7 @@ const SYNCS = [
   { key: 'shopify', name: 'Shopify Sync', url: '/api/sync/shopify', unit: 'products', full: true,
     meta: 'Sync: pull products changed since the last sync. Full sync: re-download everything and remove products deleted in Shopify.' },
   { key: 'webami', name: 'WebAMI Sync', url: '/api/sync/webami', unit: 'orders',
-    meta: 'Sync: download new orders, then look up their products. Fetch products: look up items still unmatched. Re-fetch all: delete and rebuild every WebAMI product (slow).' },
+    meta: 'Sync: download new orders, then look up their products. Fetch products: look up items still unmatched. Update existing: re-fetches all products and updates existing. Re-fetch all: delete and rebuild every WebAMI product (slow).' },
   { key: 'webami-products', name: 'WebAMI Products', url: '/api/sync/webami-products',
     unit: 'order items', hidden: true },
   { key: 'prices', name: 'Price Check', url: '/api/sync/prices', unit: 'variants',
@@ -70,6 +70,7 @@ export class DashboardPage {
             <div class="sync-actions">
               <button class="btn btn-primary" id="btn-${s.key}">${s.key !== 'prices' ? 'Sync Recent' : 'Pull Prices'}</button>
               ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-products">Fetch products</button>' : ''}
+              ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-update">Update existing</button>' : ''}
               ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-refetch">Re-fetch all</button>' : ''}
               ${s.full ? `<button class="btn btn-ghost" id="btn-full-${s.key}">Full sync</button>` : ''}
               <button class="btn btn-ghost btn-sm" id="btn-cancel-${s.key}" style="display:none">Cancel</button>
@@ -89,6 +90,8 @@ export class DashboardPage {
     const wp = SYNCS.find(s => s.key === 'webami-products');
     const wm = SYNCS.find(s => s.key === 'webami');
     this.$('btn-webami-products').addEventListener('click', () => this._start(wp, false, wm));
+    this.$('btn-webami-update').addEventListener('click', () =>
+      this._start({ ...wp, update: true }, false, wm));
     this.$('btn-webami-refetch').addEventListener('click', () => {
       if (!confirm('Delete all WebAMI products and re-fetch them from WebAMI?')) return;
       this._start({ ...wp, refetch: true }, false, wm);
@@ -108,6 +111,8 @@ export class DashboardPage {
     if (fp && s.key === 'webami') fp.disabled = running;
     const rf = this.$('btn-webami-refetch');
     if (rf && s.key === 'webami') rf.disabled = running;
+    const ue = this.$('btn-webami-update');
+    if (ue && s.key === 'webami') ue.disabled = running;
   }
 
   _setProgress(s, job) {
@@ -135,7 +140,7 @@ export class DashboardPage {
   async _start(s, full, ui = s) {
     try {
       const { job_id } = await API.post(s.full ? `${s.url}?full=${full}` : s.url
-        + (s.refetch ? `?refetch=true` : ``)
+        + (s.refetch ? `?refetch=true` : s.update ? `?update=true` : ``)
       );
       await this._follow(ui, job_id, s);
     } catch (e) {

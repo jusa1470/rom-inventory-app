@@ -27,8 +27,8 @@ LIST_FILTERS: dict[str, str] = {"genres": "genres", "tags": "tags"}
 
 _DEFAULT_MEDIA = (
     "COALESCE(type, product_type) IN ('Vinyl','CD','Cassette') "
-    "AND TRIM(title) NOT LIKE '% - U' "
-    "AND (',' || LOWER(REPLACE(COALESCE(tags,''),' ','')) || ',') NOT LIKE '%,used,%' "
+    "AND TRIM(title) NOT LIKE '%- U' "
+    "AND (',' || LOWER(REPLACE(COALESCE(tags,''),' ','')) || ',') NOT LIKE '%used%' "
     "AND EXISTS (SELECT 1 FROM shopify_variants v WHERE v.product_id=shopify_products.product_id "
     "AND COALESCE(v.title,'') IN ('','Default Title'))")
 

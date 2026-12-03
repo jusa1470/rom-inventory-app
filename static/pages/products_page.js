@@ -972,7 +972,6 @@ _openManual(cat, used) {
 
     const apply = (fn) => {
       const els = [...body.querySelectorAll("[name]")];
-      els.forEach((i) => { i.style.outline = ""; i.title = ""; });
       const before = els.map((i) => i.value);
       fn();
       let n = 0;
@@ -980,7 +979,7 @@ _openManual(cat, used) {
         if (i.value !== before[k]) {
           n++;
           i.style.outline = "2px solid var(--orange)";
-          i.title = `was: ${before[k] || "(empty)"}`;
+          if (!i.title.startsWith("was: ")) i.title = `was: ${before[k] || "(empty)"}`;
         }
       });
       Toast.info(`Autofill changed ${n} field${n === 1 ? "" : "s"}`);
@@ -998,10 +997,14 @@ _openManual(cat, used) {
       set("upc", c.upc || p.upc);
       set("description", c.description);
       set("release_date", c.release_date);
-      if (!p.images?.length) set("image_url", c.image_url);
+      set("image_url", c.image_url);
       if (!row.getAttribute("data-vid")) {
         const old = p.variants[0];
-        if (old) set("inventory_quantity", old.inventory_quantity);
+        if (old) {
+          set("inventory_quantity", old.inventory_quantity);
+          set("price", old.price);
+          set("cost", old.cost);
+        }
         row.dataset.mid = old?.media_id || p.images?.[0]?.media_id || "";
         row.dataset.barcode = old?.barcode || "";
       }
@@ -1034,8 +1037,8 @@ _openManual(cat, used) {
         pf("type").value || pf("product_type").value);
       if (h) pf("handle").value = h;
       if (c.price != null && !row.getAttribute("data-vid")) {
-        set("cost", c.price.toFixed(2));
-        set("price", (c.price / 0.66).toFixed(2));
+        if (!row.querySelector('[name="cost"]').value.trim()) set("cost", c.price.toFixed(2));
+        if (!row.querySelector('[name="price"]').value.trim()) set("price", (c.price / 0.66).toFixed(2));
       }
     };
 
@@ -1060,6 +1063,16 @@ _openManual(cat, used) {
       set(row, "edition", "Standard");
       set(row, "upc", p.upc);
       set(row, "release_date", p.release_date);
+      if (!row.getAttribute("data-vid")) {
+        const old = p.variants[0];
+        if (old) {
+          set(row, "inventory_quantity", old.inventory_quantity);
+          set(row, "price", old.price);
+          set(row, "cost", old.cost);
+          row.dataset.mid = old.media_id || p.images?.[0]?.media_id || "";
+          row.dataset.barcode = old.barcode || "";
+        }
+      }
       const cost = parseFloat(row.querySelector('[name="cost"]').value);
       if (cost > 0) set(row, "price", (cost / 0.66).toFixed(2));
       const h = makeHandle(pf("vendor").value, pf("title").value, pf("type").value || pf("product_type").value);
@@ -1091,8 +1104,11 @@ _openManual(cat, used) {
         if (!isNew) {
           const vid = row.getAttribute("data-vid");
           try {
-            ({ items } = await API.get(`/api/products/${encodeURIComponent(p.product_id)}/webami-suggestions`
-              + (vid ? `?variant_id=${encodeURIComponent(vid)}` : "")));
+            const up = (row.querySelector('[name="upc"]')?.value || "").trim();
+            const qs = new URLSearchParams();
+            if (vid) qs.set("variant_id", vid);
+            if (up) qs.set("upc", up);
+            ({ items } = await API.get(`/api/products/${encodeURIComponent(p.product_id)}/webami-suggestions?${qs}`));
           } catch (e) { Toast.error(e.message); }
         }
       } finally {
@@ -1326,7 +1342,7 @@ _openManual(cat, used) {
         if (dup) return Toast.error("Same Edition | Color | Attributes already exists - merge or change the title");
         finish([{ ...strip(cv),
           inventory_quantity: cv.inventory_quantity ?? p.variants[0]?.inventory_quantity ?? 0,
-          ...(ex.images?.length ? {} : { image_url: p.images?.[0]?.url }) }]);
+          image_url: cv.image_url || p.images?.[0]?.url }]);
       } },
       { label: "Cancel", onClick: back },
     ] });
@@ -1419,7 +1435,11 @@ _openManual(cat, used) {
       width: "96vw",
       buttons: [
         { label: "Confirm match", cls: "btn-primary", onClick: save },
-        { label: "Search WebAMI", onClick: () => this._openMatch(p, true) },
+        { label: "Search WebAMI", onClick: (btn) => {
+          btn.disabled = true;
+          btn.innerHTML = '<span class="spinner"></span>Searching…';
+          this._openMatch(p, true);
+        } },
         { label: "Cancel", onClick: Modal.close },
       ],
     });

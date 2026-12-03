@@ -112,6 +112,14 @@ def get_webami_product_by_id(product_id: int):
     return p
 
 
+def mark_all_stale(days: int = 30) -> None:
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE webami_products SET stale=1 "
+            "WHERE last_synced IS NULL OR last_synced < datetime('now', ?)",
+            (f"-{int(days)} days",))
+
+
 def reset_webami_products() -> None:
     with transaction() as conn:
         conn.execute("UPDATE webami_order_items SET product_id = NULL")
@@ -223,8 +231,8 @@ def list_unmatched_variants(page: int = 1, per_page: int = 25, q: str = "",
     where = ("(v.upc IS NULL OR v.upc='') "
              "AND COALESCE(p.type, p.product_type) IN ('Vinyl','CD','Cassette') "
              "AND v.variant_id NOT IN (SELECT product_id FROM upc_ignored) "
-             "AND TRIM(p.title) NOT LIKE '% - U' "
-             "AND (',' || LOWER(REPLACE(COALESCE(p.tags,''), ' ', '')) || ',') NOT LIKE '%,used,%'")
+             "AND TRIM(p.title) NOT LIKE '%- U' "
+             "AND (',' || LOWER(REPLACE(COALESCE(p.tags,''), ' ', '')) || ',') NOT LIKE '%used%'")
     params: list = []
     if q:
         where += " AND (p.title LIKE ? OR p.vendor LIKE ? OR v.title LIKE ?)"
