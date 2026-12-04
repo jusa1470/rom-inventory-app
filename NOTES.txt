@@ -34,4 +34,18 @@ General rules:
     c. No Variant
 
 
-    clean up any duplicated code - either remove or put into a helper or something
+cleanup phase 2
+in new product, when i click used, it shows variant boxes. for non media, we can support it. use the following for guidance:
+1. New Media
+    a. Product Required Fields: Title, Product Type, Vendor, Category, Tags (New, Vinyl/CD/Cassette), MF Type
+    b. Product Optional Fields: MP Genres
+    c. Variant Required Fields: Title, Price, Cost per item, Weight, Weight Unit, Release Date, MF UPC
+    d. Variant Optional Fields: Image, Variant Tags, Description
+2. Used Media
+    a. Product Required Fields: Title (ending in "- U"), Product Type, Vendor, Category, Tags (Used, Vinyl/CD/Cassette), MF Type, Price
+    b. Product Optional Fields: Image, Cost per item
+    c. No Variant
+3. Non Media
+    a. Product Required Fields: Title, Product Type, Vendor, Category, MF Type, Price, Cost per item
+    b. Product Optional Fields: Image, Weight, Weight Unit, MF UPC
+    c. No Variant
