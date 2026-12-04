@@ -4,14 +4,15 @@ import { Toast } from '../components/toast.js';
 import { debounce, esc, sellPrice, thumb, variantTitle } from '../util.js';
 import { makeHandle } from './products_utils.js';
 
-
+/** @typedef {import("./products_types.js").ProductPageMethods} ProductPageMethods */
 
 export class NewProduct {
-    /** @type {() => void} */
-    _load;
-    /** @type {any} */
+    /** @type {{ categories: any[], product_type: any[], type: any[] }} */
     _opts;
-    
+
+    /** @type {() => Promise<void>} */
+    _load;
+
   async _openNew() {
     try { this._opts ||= await API.get("/api/products/new-options"); }
     catch (e) {
@@ -35,7 +36,7 @@ export class NewProduct {
     ] });
   }
 
-    _openCondition(cat) {
+  _openCondition(cat) {
       const body = document.createElement("div");
       body.innerHTML = `<div class="muted">${esc(cat.name)}</div>`;
       Modal.open({ title: "New or used?", body, width: "420px", buttons: [
@@ -73,8 +74,8 @@ export class NewProduct {
         { label: "Cancel", onClick: Modal.close },
       ] });
     }
-    
-  _openManual(cat, used) {
+
+    _openManual(cat, used) {
     const o = this._opts, cats = o.categories;
     let pe = null, extra = {}, hits = { items: [], webami: [] };
     const opts = (arr, v) => [...new Set([v || "", ...arr])]

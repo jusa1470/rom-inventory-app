@@ -7,6 +7,8 @@ import { EditProduct } from './products_edit.js';
 import { NewProduct } from './products_new.js';
 import { listText } from './products_utils.js';
 
+/** @typedef {import("./products_types.js").ProductPageMethods} ProductPageMethods */
+
 // key = filter name (and filter-options key); sort = backend sort key
 const COLUMNS = [
   { label: "", width: 58 },
@@ -67,12 +69,7 @@ const totalQty = (variants) =>
 
 
 export class ProductsPage {
-  /** @type {() => void} */
-  _openNew;
 
-  /** @type {(productId: string) => Promise<void>} */
-  _openDetail;
-  
   constructor() {
     this.page = 1;
     this.q = "";
@@ -91,6 +88,9 @@ export class ProductsPage {
 
   async render(container) {
     this.c = container;
+    const page = /** @type {ProductsPage & ProductPageMethods} */ (
+      /** @type {unknown} */ (this)
+    );
     container.innerHTML = `
       <div class="page">
         <div class="page-title">Products</div>
@@ -128,7 +128,7 @@ export class ProductsPage {
     });
     this.c
       .querySelector("#p-new")
-      .addEventListener("click", () => this._openNew());
+      .addEventListener("click", () => page._openNew());
     this.c.querySelector("#p-search").addEventListener(
       "input",
       debounce((e) => {
@@ -275,6 +275,9 @@ export class ProductsPage {
   }
 
   _renderRows(body, items) {
+    const page = /** @type {ProductsPage & ProductPageMethods} */ (
+      /** @type {unknown} */ (this)
+    );
     if (!items.length) {
       body.innerHTML = `<tr><td colspan="${COLUMNS.length}" class="empty-cell">No products found</td></tr>`;
       return;
@@ -303,7 +306,7 @@ export class ProductsPage {
     body
       .querySelectorAll("button[data-id]")
       .forEach((btn) =>
-        btn.closest("tr").addEventListener("click", () => this._openDetail(btn.dataset.id)),
+        btn.closest("tr").addEventListener("click", () => page._openDetail(btn.dataset.id)),
       );
   }
 }

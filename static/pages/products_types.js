@@ -1,11 +1,14 @@
 /**
  * @typedef {Object} ProductPageMethods
- * @property {() => void} _load
- * @property {() => void} _openNew
- * @property {(product: any) => void} _openEdit
+ * @property {() => Promise<void>} _load
+ * @property {() => Promise<void>} _openNew
  * @property {(productId: string) => Promise<void>} _openDetail
+ * @property {(product: any) => Promise<void>} _openEdit
  * @property {(product: any, search?: boolean) => Promise<void>} _openMatch
  * @property {(product: any) => Promise<void>} _delete
+ * @property {() => void} _openCondition
+ * @property {() => void} _openUpc
+ * @property {() => void} _openManual
  * @property {Object} _opts
  * @property {any[]} _opts.categories
  * @property {any[]} _opts.product_type
