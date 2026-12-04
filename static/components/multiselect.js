@@ -2,21 +2,23 @@ import { esc } from '../util.js';
 
 function closeAll(except = null) {
   document.querySelectorAll('.ms-panel:not([hidden])').forEach(p => {
-    if (p !== except) p.hidden = true;
+    if (p !== except) /** @type {HTMLElement} */ (p).hidden = true;
   });
 }
 
 document.addEventListener('mousedown', e => {
-  if (!e.target.closest('.ms-panel, .ms-btn')) closeAll();
+  if (e.target instanceof Element &&
+      !e.target.closest('.ms-panel, .ms-btn')) closeAll();
 });
 window.addEventListener('scroll', e => {
-  if (!(e.target.closest && e.target.closest('.ms-panel'))) closeAll();
+  if (e.target instanceof Element &&
+      !e.target.closest('.ms-panel')) closeAll();
 }, true);
 window.addEventListener('resize', () => closeAll());
 
 /** Dropdown with searchable checkboxes. Calls onChange(selectedValues). */
-export function createMultiSelect({ placeholder = 'All', options = [], onChange }) {
-  const chosen = new Set();
+export function createMultiSelect({ placeholder = 'All', options = [], selected = [], onChange }) {
+  const chosen = new Set(selected);
 
   const root = document.createElement('div');
   root.className = 'ms';
@@ -35,8 +37,8 @@ export function createMultiSelect({ placeholder = 'All', options = [], onChange 
     <button type="button" class="btn btn-ghost btn-sm ms-clear">Clear selection</button>`;
   document.body.appendChild(panel);
 
-  const search = panel.querySelector('.ms-search');
-  const list = panel.querySelector('.ms-list');
+  const search = /** @type {HTMLInputElement} */ (panel.querySelector('.ms-search'));
+  const list = /** @type {HTMLDivElement} */ (panel.querySelector('.ms-list'));
 
   function renderButton() {
     btn.textContent = chosen.size ? `${chosen.size} selected` : placeholder;
@@ -76,6 +78,7 @@ export function createMultiSelect({ placeholder = 'All', options = [], onChange 
   });
   search.addEventListener('input', renderList);
   list.addEventListener('change', e => {
+    if (!(e.target instanceof HTMLInputElement)) return;
     const cb = e.target;
     if (cb.checked) chosen.add(cb.value);
     else chosen.delete(cb.value);

@@ -1,15 +1,30 @@
 import { API } from "../api.js";
+import { Dialog } from "../components/dialog.js";
+import { pushEach, pushToast } from "../components/push.js";
 import { Toast } from "../components/toast.js";
 import { buildPager, debounce, esc, truncCell } from "../util.js";
 
 const FIELDS = {
   products: [["title", "Title"], ["vendor", "Vendor"], ["product_type", "Product type"],
     ["type", "MF type"], ["genres", "MF genres"], ["category", "Category"],
-    ["mismatch", "Mismatched"], ["price", "Price"], ["image", "Image"], ["upc", "UPC"]],
+    ["mismatch", "Mismatched"], ["price", "Price"], ["image", "Image"], ["upc", "UPC"],
+    ["tags", "Tags"], ["cost", "Cost"], ["weight", "Weight (lbs)"]],
   variants: [["title", "Title"], ["image", "Image"], ["price", "Price"], ["cost", "Cost"],
   ["weight", "Weight"], ["release_date", "Release date"], ["upc", "UPC"]],
 };
 const lab = (kind, f) => (FIELDS[kind].find(x => x[0] === f) || [, f])[1];
+const BASE = ["title", "vendor", "product_type", "type", "category", "mismatch"];
+const ALLOWED = {
+  "media|new": [...BASE, "tags", "genres"],
+  "media|used": [...BASE, "tags", "price", "image", "cost"],
+  "other|new": [...BASE, "price", "cost", "image", "weight", "upc"],
+  "other|used": [...BASE, "price", "cost", "image", "weight", "upc"],
+};
+const allowed = groups => {
+  const pick = pair => pair.some(g => groups.has(g)) ? pair.filter(g => groups.has(g)) : pair;
+  return new Set(pick(["media", "other"]).flatMap(m =>
+    pick(["new", "used"]).flatMap(u => ALLOWED[`${m}|${u}`])));
+};
 const k = (kind, id) => `${kind}|${id}`;
 const ref = key => { const [kind, id] = key.split("|"); return { kind, id }; };
 const BADGE = "width:110px;flex-shrink:0;height:auto;min-height:22px;white-space:normal;justify-content:center;text-align:center;line-height:1.2;padding:3px 8px";
@@ -52,6 +67,7 @@ export class MissingPage {
     this.kind = "products"; this.page = 1; this.q = "";
     this.fields = new Set(); this.sel = new Set(); this.edits = {}; this.byKey = {};
     this._request = 0;
+    this.groups = new Set();
   }
   destroy() {}
 
@@ -61,13 +77,19 @@ export class MissingPage {
     c.innerHTML = `
       <div class="page">
       <div class="page-title">Missing Data</div>
-      <div class="muted" style="margin:-12px 0 16px">1. Fill in values · 2. Stage them · 3. Review &amp; push to Shopify &nbsp;(red = missing, green = staged)</div>
+      <div class="muted" style="margin:-12px 0 16px">1. Fill in values · 2. Stage them · 3. Review &amp; push to Shopify &nbsp;(red = required, yellow = optional, green = staged)</div>
       <div class="search-row" style="align-items:center">
         <button class="btn btn-sm" data-k="products">Products</button>
         <button class="btn btn-sm" data-k="variants">Variants</button>
-        <input class="input" id="x-search" placeholder="Search title or vendor…" style="margin-left:12px">
+        <input class="input" id="x-search" placeholder="Search title or vendor…" style="margin-left:12px;max-width:340px" value="${esc(this.q)}">
         <div style="flex:1"></div>
+        <button class="btn btn-ghost btn-sm" data-a="stall">Stage all shown</button>
         <button class="btn btn-primary btn-sm" data-a="queue">Review &amp; push (<span id="x-count">0</span>)</button>
+      </div>
+      <div class="search-row" id="x-groups" style="flex-wrap:wrap;align-items:center">
+        <span class="muted">Type:</span>
+        ${[["media", "Media"], ["new", "New"], ["used", "Used"], ["other", "Other"]].map(([v, l]) =>
+          `<label class="check-row" style="margin:0 12px 0 0"><input type="checkbox" data-g="${v}" ${this.groups.has(v) ? "checked" : ""}><span>${l}</span></label>`).join("")}
       </div>
       <div class="muted" style="margin-bottom:6px">Show items missing:</div>
       <div class="search-row" id="x-fields" style="flex-wrap:wrap"></div>
@@ -97,6 +119,10 @@ export class MissingPage {
       this._load();
     });
     const body = c.querySelector("#x-body");
+    body.addEventListener("keydown", e => {
+      const key = e.target.dataset.e;
+      if (e.key === "Enter" && key) this._stage([this.byKey[key]]);
+    });
     body.addEventListener("change", gadd);
     body.addEventListener("input", e => {
       const d = e.target.dataset;
@@ -113,17 +139,20 @@ export class MissingPage {
       const r = this.byKey[b.dataset.key];
       if (b.dataset.st) this._stage([r]);
     });
-    c.addEventListener("click", e => {
+    c.firstElementChild.addEventListener("click", e => {
       const a = e.target.closest("button[data-a]")?.dataset.a;
       if (!a) return;
       const shown = Object.values(this.byKey).filter(r => r.kind === this.kind && r.shown);
       const chosen = [...this.sel].map(x => this.byKey[x]).filter(r => r && r.kind === this.kind);
-      if (a === "sel") { shown.forEach(r => this.sel.add(k(r.kind, r.id))); this._load(); }
       if (a === "desel") { this.sel.clear(); this._load(); }
       if (a === "stsel") this._stage(chosen);
       if (a === "stall") this._stage(shown);
       if (a === "queue") this._queue();
     });
+    c.querySelectorAll("[data-g]").forEach(cb => cb.addEventListener("change", () => {
+      cb.checked ? this.groups.add(cb.dataset.g) : this.groups.delete(cb.dataset.g);
+      this.page = 1; this._tabs(); this._load();
+    }));
     this._tabs();
     this._count();
     await this._load();
@@ -141,9 +170,13 @@ export class MissingPage {
     this.c.querySelectorAll("[data-k]").forEach(b => {
       b.className = `btn btn-sm ${b.dataset.k === this.kind ? "btn-primary" : "btn-ghost"}`;
     });
+    this.c.querySelector("#x-groups").style.display = this.kind === "products" ? "flex" : "none";
     const box = this.c.querySelector("#x-fields");
-    box.innerHTML = FIELDS[this.kind].map(([f, l]) =>
-      `<label class="check-row" style="margin:0 12px 0 0"><input type="checkbox" data-f="${f}"><span>${l}</span></label>`).join("");
+    const ok = this.kind === "products" ? allowed(this.groups) : null;
+    const shown = FIELDS[this.kind].filter(([f]) => !ok || ok.has(f));
+    this.fields.forEach(f => { if (!shown.some(([x]) => x === f)) this.fields.delete(f); });
+    box.innerHTML = shown.map(([f, l]) =>
+      `<label class="check-row" style="margin:0 12px 0 0"><input type="checkbox" data-f="${f}" ${this.fields.has(f) ? "checked" : ""}><span>${l}</span></label>`).join("");
     box.querySelectorAll("[data-f]").forEach(cb => cb.addEventListener("change", () => {
       cb.checked ? this.fields.add(cb.dataset.f) : this.fields.delete(cb.dataset.f);
       this.page = 1; this._load();
@@ -177,21 +210,14 @@ export class MissingPage {
     } catch (e) { Toast.error(e.message); }
   }
 
-  async _review(list, on) {
-    if (!list.length) return Toast.info("Nothing selected");
-    try {
-      await API.post("/api/missing/review", { kind: this.kind, ids: list.map(r => r.id), on });
-      this._load();
-    } catch (e) { Toast.error(e.message); }
-  }
-
   async _load() {
     const body = this.c.querySelector("#x-body");
     const req = ++this._request;
     try {
-      const p = new URLSearchParams({ kind: this.kind, page: this.page });
+      const p = new URLSearchParams({ kind: this.kind, page: String(this.page) });
       if (this.q) p.set("q", this.q);
       this.fields.forEach(f => p.append("fields", f));
+      if (this.kind === "products") this.groups.forEach(g => p.append("groups", g));
       const data = await API.get(`/api/missing?${p}`);
       if (req !== this._request || !body.isConnected) return;
       Object.values(this.byKey).forEach(r => { r.shown = false; });
@@ -206,7 +232,7 @@ export class MissingPage {
           <td>${truncCell(r.vendor)}</td>
           <td style="white-space:normal">${r.missing.map(f => `
             <div style="display:flex;gap:6px;align-items:center;margin:2px 0">
-              <span class="badge ${r.staged[f] != null ? "badge-new" : "badge-error"}" style="${BADGE}">${esc(lab(r.kind, f))}</span>
+            <span class="badge ${r.staged[f] != null ? "badge-new" : r.optional.includes(f) ? "badge-optional" : "badge-error"}" style="${BADGE}">${esc(lab(r.kind, f))}</span>
               ${field(r.kind, f, this._v(r, f), `data-e="${esc(key)}" data-f="${f}"`)}
               ${r.current && r.current[f] ? `<span class="muted" style="flex-shrink:0;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.current[f])}">Current: ${esc(r.current[f])}</span>` : ""}
             </div>`).join("")}</td>
@@ -292,11 +318,9 @@ export class MissingPage {
         if (!b) return;
         const d = b.dataset;
         if (d.a === "back") return this.render(this.c);
-        if (d.a === "all") { lines.forEach(([x]) => sel.add(x)); return draw(); }
-        if (d.a === "none") { sel.clear(); return draw(); }
         if (d.a === "rmsel" || d.a === "rmall") {
           const ks = d.a === "rmall" ? lines.map(l => l[0]) : [...sel];
-          if (!ks.length || !confirm(`Remove ${ks.length} lines?`)) return;
+          if (!ks.length || !await Dialog.confirm(`Remove ${ks.length} lines?`, { danger: true })) return;
           await post("queue/remove", { items: ks.map(ref) });
           return load();
         }
@@ -311,14 +335,10 @@ export class MissingPage {
         }
         if (d.a === "push") {
           if (!sel.size) return Toast.info("Nothing selected");
-          b.disabled = true;
-          b.innerHTML = `<span class="spinner"></span>Pushing ${sel.size}…`;
-          try {
-            const r = await API.post("/api/missing/queue/push", { keys: [...sel] });
-            if (r.dry_run) Toast.warning("Test mode: nothing written");
-            else if (r.errors.length) Toast.warning(`Pushed ${r.pushed}; ${r.errors[0]}`);
-            else Toast.success(`Pushed ${r.pushed}`);
-          } catch (err) { Toast.error(err.message); }
+          const { results, errors, dry } = await pushEach(b, [...sel],
+            key => API.post("/api/missing/queue/push?sync=false", { keys: [key] }));
+          const pushed = results.reduce((n, r) => n + r.pushed, 0);
+          pushToast({ errors, dry }, `Pushed ${pushed}`);
           return load();
         }
       });

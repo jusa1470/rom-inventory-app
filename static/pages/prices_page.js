@@ -1,5 +1,6 @@
 import { API } from '../api.js';
 import { Modal } from '../components/modal.js';
+import { pushEach, pushToast } from '../components/push.js';
 import { Toast } from '../components/toast.js';
 import { Fmt, buildPager, debounce, esc, truncCell } from '../util.js';
 
@@ -52,6 +53,7 @@ export class PricesPage {
     const reload = () => { this.page = 1; this._load(); };
     c.querySelectorAll('[data-f]').forEach(el => {
       const k = el.dataset.f;
+      el[el.type === 'checkbox' ? 'checked' : 'value'] = this.f[k];
       const set = () => { this.f[k] = el.type === 'checkbox' ? el.checked : el.value.trim(); reload(); };
       el.addEventListener(el.tagName === 'INPUT' && el.type === 'text' ? 'input' : 'change',
         el.type === 'text' ? debounce(set) : set);
@@ -191,17 +193,16 @@ export class PricesPage {
     Modal.open({
       title: 'Review price updates', body, width: '96vw',
       buttons: [
-        { label: 'Push to Shopify', cls: 'btn-primary', onClick: async () => {
+        { label: 'Push to Shopify', cls: 'btn-primary', onClick: async btn => {
           if (!items.length) return;
-          try {
-            const res = await API.post('/api/prices/queue/push');
-            if (res.dry_run) Toast.warning('Test mode: nothing written');
-            else if (res.errors.length) Toast.warning(`Pushed ${res.pushed}; ${res.errors.length} failed: ${res.errors[0]}`);
-            else Toast.success(`Updated ${res.pushed} variants`);
-            Modal.close();
-            this._load();
-            this._count();
-          } catch (e) { Toast.error(e.message); }
+          const groups = Object.values(Object.groupBy(items, r => r.product_id));
+          const { results, errors, dry } = await pushEach(btn, groups,
+            g => API.post('/api/prices/queue/push?sync=false', { variant_ids: g.map(r => r.variant_id) }));
+          const pushed = results.reduce((n, r) => n + r.pushed, 0);
+          pushToast({ errors, dry }, `Updated ${pushed} variants`);
+          Modal.close();
+          this._load();
+          this._count();
         } },
         { label: 'Cancel', onClick: Modal.close },
       ],

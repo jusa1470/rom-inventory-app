@@ -1,15 +1,14 @@
 """WebAMI product storage and Shopify match suggestions (DB layer)."""
 from difflib import SequenceMatcher
-import logging
 
 from app import config, db
-from app.db.artists import alias_for, alias_map, canon, key
+from app.db.artists import alias_map, canon, key
 from app.db.connection import get_conn, rows, transaction
+from app.rules import media_sql, used_sql, used_sql
 from app.webami.webami_classify import kw_eval, suggest_parts
 from app.webami.webami_helper import (
     _COLS, fingerprint, format_ok, norm, simplify, tokens)
 
-logger: logging.Logger = logging.getLogger(__name__)
 _cache: dict = {"key": None, "data": None}
 
 
@@ -25,6 +24,22 @@ def sim(a, b) -> float:
     return SequenceMatcher(None, a, b).ratio() if a and b else 0.0
 
 
+def _alias_upcs(w: dict) -> set:
+    upcs = {w.get("upc")}
+    if w.get("id"):
+        upcs |= {r[0] for r in get_conn().execute(
+            "SELECT value FROM webami_product_ids WHERE product_id=? AND kind='upc'", (w["id"],))}
+    return upcs
+
+
+def _fuzzy_score(title, artist, t: str, v: str) -> float:
+    ts = sim(simplify(title), t) if t else 0
+    if t and norm(t) in norm(title):
+        ts = max(ts, 0.8)
+    vs = sim(artist, v) if v else 0
+    return (ts + vs) / (bool(t) + bool(v))
+
+
 def good_match(s_title, s_vendor, w_title, w_artist, amap=None) -> bool:
     amap = alias_map() if amap is None else amap
     return (norm(canon(s_vendor, amap)) == norm(canon(w_artist, amap))
@@ -34,11 +49,7 @@ def good_match(s_title, s_vendor, w_title, w_artist, amap=None) -> bool:
 def match_score(p: dict, w: dict) -> tuple[float, bool]:
     """(score, upc_hit). UPC overlap = strong boost; no overlap = neutral."""
     mine = {p.get("upc"), *(v.get("upc") for v in p.get("variants") or [])} - {None, ""}
-    theirs = {w.get("upc")}
-    if w.get("id"):
-        theirs |= {r[0] for r in get_conn().execute(
-            "SELECT value FROM webami_product_ids WHERE product_id=? AND kind='upc'", (w["id"],))}
-    hit = bool(mine & theirs)
+    hit = bool(mine & _alias_upcs(w))
     return sim(simplify(p["title"]), simplify(w["title"])) + (2 if hit else 0), hit
 
 
@@ -182,11 +193,7 @@ def decorate_candidates(variant_id: str, cands: list[dict]) -> None:
     """Add used_by (Shopify variants already holding this WebAMI product's UPCs) and orders."""
     conn = get_conn()
     for w in cands:
-        upcs = {w["upc"]}
-        if w.get("id"):
-            upcs |= {r[0] for r in conn.execute(
-                "SELECT value FROM webami_product_ids WHERE product_id=? AND kind='upc'",
-                (w["id"],))}
+        upcs = _alias_upcs(w)
         marks = ",".join("?" * len(upcs))
         w["used_by"] = rows(conn.execute(
             "SELECT p.product_id, p.title, v.title AS variant_title, v.variant_id FROM shopify_variants v "
@@ -229,10 +236,8 @@ def list_unmatched_variants(page: int = 1, per_page: int = 25, q: str = "",
                             only_suggested: bool = False, identical: bool = False) -> dict:
     conn = get_conn()
     where = ("(v.upc IS NULL OR v.upc='') "
-             "AND COALESCE(p.type, p.product_type) IN ('Vinyl','CD','Cassette') "
-             "AND v.variant_id NOT IN (SELECT product_id FROM upc_ignored) "
-             "AND TRIM(p.title) NOT LIKE '%- U' "
-             "AND (',' || LOWER(REPLACE(COALESCE(p.tags,''), ' ', '')) || ',') NOT LIKE '%used%'")
+            f"AND {media_sql('p.')} AND NOT {used_sql('p.')} "
+            "AND v.variant_id NOT IN (SELECT product_id FROM upc_ignored)")
     params: list = []
     if q:
         where += " AND (p.title LIKE ? OR p.vendor LIKE ? OR v.title LIKE ?)"
@@ -329,18 +334,11 @@ def fuzzy_shopify(title: str, vendor: str = "", type: str = "", used: bool = Fal
     where = "where 1=1"
     if type:
         where += " and (lower(type) = ? or lower(product_type) = ?)"
-    if used:
-        where += " and (lower(tags) like '%used%' or lower(title) like '% - u')"
-    else:
-        where += " and (lower(tags) not like '%used%' and lower(title) not like '% - u')"
+    where += f" and {'' if used else 'not '}{used_sql()}"
     for p in rows(conn.execute(
             "SELECT product_id, title, vendor, type, product_type, category_name, genres, tags "
             "FROM shopify_products " + where, [type.lower(), type.lower()] if type else None)):
-        ts = sim(simplify(p["title"]), t) if t else 0
-        if t and norm(t) in norm(p["title"]):
-            ts = max(ts, 0.8)
-        vs = sim(p["vendor"], v) if v else 0
-        score = (ts + vs) / ((1 if t else 0) + (1 if v else 0))
+        score = _fuzzy_score(p["title"], p["vendor"], t, v)
         if score >= 0.5:
             out.append({**p, "score": score})
     out.sort(key=lambda x: -x["score"])
@@ -361,11 +359,7 @@ def fuzzy_webami(title: str, vendor: str = "", type: str = "", limit: int = 8) -
             "WHERE COALESCE(upc,'')!=''")):
         if not format_ok(type, w["product_type"]):
             continue
-        ts = sim(simplify(w["title"]), t) if t else 0
-        if t and norm(t) in norm(w["title"]):
-            ts = max(ts, 0.8)
-        vs = sim(canon(w["artist"], amap), v) if v else 0
-        score = (ts + vs) / ((1 if t else 0) + (1 if v else 0))
+        score = _fuzzy_score(w["title"], canon(w["artist"], amap), t, v)
         if score >= 0.5:
             out.append({**w, "score": score})
     out.sort(key=lambda x: -x["score"])

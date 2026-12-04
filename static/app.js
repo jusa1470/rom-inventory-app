@@ -30,6 +30,8 @@ const PAGES = {
 
 const root = document.getElementById('root');
 let currentPage = null;
+let pages = {};
+const KEEP = new Set(['#products', '#matches', '#missing', '#prices', '#orders']);
 const AUTO_SYNC_MS = 30 * 60 * 1000;
 const WEBAMI_MS = 24 * 60 * 60 * 1000;
 let autoSyncTimer = null;
@@ -88,7 +90,8 @@ async function navigate(hash) {
   if (!content) return;
   if (currentPage && currentPage.destroy) currentPage.destroy();
   content.innerHTML = '<div class="page muted">Loading…</div>';
-  currentPage = new PAGES[base]();
+  currentPage = pages[base] || new PAGES[base]();
+  if (KEEP.has(base)) pages[base] = currentPage;
   await currentPage.render(content);
 }
 
@@ -97,6 +100,7 @@ function showLogin() {
   window.onhashchange = null;
   if (currentPage && currentPage.destroy) currentPage.destroy();
   currentPage = null;
+  pages = {};
   renderLogin(root, start);
 }
 

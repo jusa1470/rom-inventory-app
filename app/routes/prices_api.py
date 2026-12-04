@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app import config, db
+from app import db
 from app.auth import get_creds, require_session
 from app.routes.sync_api import sync_after_push
-from app.shopify.shopify_client import ShopifyClient
-from app.webami import WebamiClient
+from app.routes.common import shopify, webami
+
 
 router = APIRouter(
     prefix="/api/prices", tags=["prices"], dependencies=[Depends(require_session)]
@@ -39,8 +39,7 @@ def list_changes(page: int = Query(1, ge=1), per_page: int = Query(50, ge=1, le=
 
 @router.post("/resolve")
 def resolve(body: Resolve, creds: dict = Depends(get_creds)):
-    client = WebamiClient(config.WEBAMI_BASE_URL,
-                          creds.get("webami_username"), creds.get("webami_password"))
+    client = webami(creds)
     try:
         page = client.fetch_product(f"/{body.upc.strip()}")
     except Exception as e:
@@ -83,15 +82,15 @@ def queue_set(variant_id: str, body: PriceIn):
 
 
 @router.post("/queue/push")
-def queue_push(creds: dict = Depends(get_creds)):
+def queue_push(body: Ids | None = None, sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True, "pushed": 0, "errors": []}
     cfg = db.get_config()
-    client = ShopifyClient(creds["shopify_store"], creds["shopify_token"],
-                           cfg.get("shopify_api_version") or config.DEFAULT_API_VERSION)
+    client = shopify(creds)
     by: dict[str, list[dict]] = {}
     for r in db.list_price_queue():
-        by.setdefault(r["product_id"], []).append(r)
+        if body is None or r["variant_id"] in body.variant_ids:
+            by.setdefault(r["product_id"], []).append(r)
     pushed, errors = 0, []
     for pid, items in by.items():
         vs = [{"id": r["variant_id"], "price": f"{r['new_price']:.2f}",
@@ -104,6 +103,6 @@ def queue_push(creds: dict = Depends(get_creds)):
         db.update_local(pid, {}, vs)
         db.price_queue_remove([r["variant_id"] for r in items])
         pushed += len(items)
-    if pushed:
+    if sync and pushed:
         sync_after_push(creds)
     return {"ok": not errors, "pushed": pushed, "errors": errors}

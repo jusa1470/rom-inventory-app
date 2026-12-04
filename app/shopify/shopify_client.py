@@ -226,8 +226,6 @@ class ShopifyClient:
 
     def update_product(self, product_id: str, f: dict, cfg: dict) -> None:
         inp = {"id": f"gid://shopify/Product/{product_id}", **self._product_input(f)}
-        if "category_id" in f:
-            inp["category"] = f"gid://shopify/TaxonomyCategory/{f['category_id']}"
         clear = [a for a, _, _ in BULK_PRODUCT_MF if f.get(a) == ""]
         mfs = _mfs({k: v for k, v in f.items() if not (k in clear)}, BULK_PRODUCT_MF, cfg)
         if mfs and "category" not in inp:
@@ -246,15 +244,7 @@ class ShopifyClient:
     
     def create_product(self, f: dict, cfg: dict) -> str:
         f = {k: v for k, v in f.items() if v not in ("", None, [])}
-        inp = self._product_input(f)
-        inp: dict[str, Any] = {}
-        for local, api in (("title", "title"), ("vendor", "vendor"), ("status", "status"),
-                           ("product_type", "productType"), ("tags", "tags"),
-                           ("handle", "handle")):
-            if local in f:
-                inp[api] = f[local]
-        if "category_id" in f:
-            inp["category"] = f"gid://shopify/TaxonomyCategory/{f['category_id']}"
+        inp: dict[str, Any] = self._product_input(f)
         mfs = _mfs(f, BULK_PRODUCT_MF, cfg)
         if mfs:
             inp["metafields"] = mfs
@@ -403,7 +393,9 @@ class ShopifyClient:
     
     def create_variants(self, product_id: str, variants: list[dict], cfg: dict,
                         replace_default: bool = True) -> list[dict]:
-        options = self._rename_option(product_id)
+        options = (self._option_names(product_id)
+                if all(f.get("title") == "Default Title" for f in variants)
+                else self._rename_option(product_id))
         bulk: list[dict] = []
         for f in variants:
             v: dict[str, Any] = {}

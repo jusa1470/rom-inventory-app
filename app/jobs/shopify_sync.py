@@ -3,7 +3,7 @@ import logging
 import time
 
 from app import config, db
-from app.jobs.tracker import is_cancelled, update
+from app.jobs.tracker import final_status, is_cancelled, update
 from app.shopify import ShopifyClient
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -65,12 +65,7 @@ def _sync(job_id: str, store: str, token: str, full: bool) -> dict:
         if done % PROGRESS_EVERY == 0:
             update(job_id, progress=done, message=f"Synced {done} of {total or '?'} products…")
 
-    if is_cancelled(job_id):
-        status = "cancelled"
-    elif errors:
-        status = "partial"
-    else:
-        status = "done"
+    status = final_status(job_id, errors)
 
     # Only advance the incremental cursor after a clean run, so failed
     # products are retried next time.

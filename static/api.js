@@ -6,6 +6,32 @@ export function setUnauthorizedHandler(fn) {
 
 const AUTH_PATHS = new Set(['/api/login', '/api/me']);
 
+let clicked = null;
+function setClicked(btn) {
+  clicked = btn;
+  setTimeout(() => { clicked = null; });
+}
+document.addEventListener('click', e => {
+  if (e.target instanceof Element) {
+      setClicked(e.target.closest('button'));
+  }
+}, true);
+
+export function holdClicked() {
+  const btn = clicked;
+  return () => setClicked(btn);
+}
+
+function track(promise) {
+  const btn = clicked;
+  if (!btn || btn.querySelector('.spinner')) return promise;
+  btn.pending = (btn.pending || 0) + 1;
+  btn.classList.add('loading');
+  return promise.finally(() => {
+    if (!--btn.pending) btn.classList.remove('loading');
+  });
+}
+
 function errorMessage(data, resp) {
   const detail = data && data.detail;
   if (Array.isArray(detail)) {
@@ -32,10 +58,10 @@ async function request(method, path, body) {
 }
 
 export const API = {
-  get: path => request('GET', path),
-  post: (path, body) => request('POST', path, body),
-  put: (path, body) => request('PUT', path, body),
-  delete: path => request('DELETE', path),
+  get: path => track(request('GET', path)),
+  post: (path, body) => track(request('POST', path, body)),
+  put: (path, body) => track(request('PUT', path, body)),
+  delete: path => track(request('DELETE', path)),
 };
 
 function report(msg) {

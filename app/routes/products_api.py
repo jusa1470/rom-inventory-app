@@ -4,14 +4,12 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app import config, db
+from app import config, db, rules, shopify, webami
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
-from app.db.webami_products import match_score, sim
+from app.db.webami_products import match_score
 from app.routes.sync_api import sync_after_push
-from app.shopify.shopify_client import ShopifyClient
-from app.webami.webami_client import WebamiClient
-from app.webami.webami_helper import SHOPIFY_TYPE, WEBAMI_FMT, norm, to_lbs
+from app.webami.webami_helper import WEBAMI_FMT, norm, to_lbs
 
 router = APIRouter(
     prefix="/api/products", tags=["products"], dependencies=[Depends(require_session)]
@@ -65,7 +63,7 @@ def _defaults(typ: str) -> dict:
     if not c:
         return {}
     return {"type": c["name"], "product_type": c["product_type"],
-            "category": c["category"], "tags": f"New, {c['name']}"}
+            "category": c["category"], **({"tags": f"New, {c['name']}"} if c["media"] else {})}
 
 
 def _cat(client, name: str):
@@ -171,8 +169,7 @@ def fuzzy(title: str = "", vendor: str = "", type: str = "", used: bool = False)
 def by_upc(upc: str, creds: dict = Depends(get_creds)):
     upc = upc.strip()
     try:
-        client = WebamiClient(config.WEBAMI_BASE_URL,
-                              creds.get("webami_username"), creds.get("webami_password"))
+        client = webami(creds)
         w = client.fetch_product(f"/{upc}")
     except Exception as e:
         raise HTTPException(502, str(e))
@@ -181,14 +178,10 @@ def by_upc(upc: str, creds: dict = Depends(get_creds)):
     return _prefill(w, upc)
 
 
-def _client(creds: dict) -> ShopifyClient:
-    return ShopifyClient(creds["shopify_store"], creds["shopify_token"])
-
-
 @router.get("/channels")
 def channels(creds: dict = Depends(get_creds)):
     try:
-        return {"items": _client(creds).list_channels()}
+        return {"items": shopify(creds).list_channels()}
     except RuntimeError as e:
         raise HTTPException(502, str(e))
 
@@ -198,7 +191,7 @@ def variant_channels(product_id: str, creds: dict = Depends(get_creds)):
     p = db.get_product_detail(product_id)
     if not p:
         raise HTTPException(404, "Product not found")
-    client = _client(creds)
+    client = shopify(creds)
     try:
         return {"items": {v["variant_id"]: client.variant_channels(v["variant_id"])
                           for v in p["variants"]}}
@@ -212,16 +205,15 @@ def create_product(body: ProductUpdate, creds: dict = Depends(get_creds)):
         return {"ok": True, "dry_run": True}
     p = body.product.model_dump(exclude_unset=True)
     vs = [v.model_dump(exclude_unset=True) for v in body.variants]
-    client = _client(creds)
+    miss = rules.check_new(p, vs)
+    if miss:
+        raise HTTPException(400, f"Missing: {', '.join(miss)}")
+    client = shopify(creds)
     cfg = db.get_config()
     try:
         cat = p.pop("category", "")
         if cat:
             p["category_id"], p["category_name"] = _cat(client, cat)
-        if cat:
-            c = client.find_category(cat)
-            p["category_id"] = strip_gid(c["id"])
-            p["category_name"] = c["name"]
         pid = client.create_product(p, cfg)
         created = client.create_variants(pid, vs, cfg) if vs else []
         all_ids = [c["id"] for c in client.list_channels()]
@@ -242,7 +234,7 @@ def create_product(body: ProductUpdate, creds: dict = Depends(get_creds)):
 def delete_product(product_id: str, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True}
-    client = _client(creds)
+    client = shopify(creds)
     try:
         client.delete_product(product_id)
     except RuntimeError as e:
@@ -256,7 +248,7 @@ def delete_product(product_id: str, creds: dict = Depends(get_creds)):
 def delete_variant(product_id: str, variant_id: str, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True}
-    client = _client(creds)
+    client = shopify(creds)
     try:
         client.delete_variant(product_id, variant_id)
     except RuntimeError as e:
@@ -271,8 +263,7 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
     p = db.get_product_detail(product_id)
     if not p:
         raise HTTPException(404, "Product not found")
-    tags = [t.strip().lower() for t in (p.get("tags") or "").split(",")]
-    if p["title"].strip().endswith("- U") or "used" in tags:
+    if rules.is_used(p["title"], p.get("tags")):
         return {"items": []}
     v = next((x for x in p["variants"] if x["variant_id"] == variant_id), None)
     p["variant_title"] = v["title"] if v else None
@@ -285,8 +276,7 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
         stype = p.get("type") or p.get("product_type") or ""
         fmt = WEBAMI_FMT.get(stype, "")
         try:
-            client = WebamiClient(config.WEBAMI_BASE_URL,
-                                  creds.get("webami_username"), creds.get("webami_password"))
+            client = webami(creds)
             seen = {c["upc"] for c in cands}
             found = []
             kw = " ".join(sorted(db.variant_kws(p["variant_title"]))) if v else ""
@@ -374,7 +364,7 @@ def update_product_fields(product_id: str, body: ProductUpdate, creds: dict = De
     all_vs = [v.model_dump(exclude_unset=True) for v in body.variants]
     new_vs = [v for v in all_vs if not v.get("id")]
     vs = [v for v in all_vs if v.get("id")]
-    client = _client(creds)
+    client = shopify(creds)
     cfg = db.get_config()
     try:
         if "category" in p:

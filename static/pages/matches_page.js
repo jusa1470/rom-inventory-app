@@ -1,7 +1,7 @@
 import { API } from "../api.js";
 import { Modal } from "../components/modal.js";
 import { Toast } from "../components/toast.js";
-import { WEBAMI_URL, buildPager, debounce, esc, Fmt, thumb, truncCell, variantTitle } from "../util.js";
+import { WEBAMI_URL, buildPager, debounce, esc, Fmt, thumb, truncCell, variantTitle, errorMessage } from "../util.js";
 
 
 export class MatchesPage {
@@ -36,6 +36,9 @@ export class MatchesPage {
                 </table></div>
                 <div id="m-pager-bottom"></div>
             </div>`;
+    c.querySelector("#m-search").value = this.q;
+    c.querySelector("#m-only").checked = this.only;
+    c.querySelector("#m-ident").checked = this.ident;
     c.querySelector("#m-search").addEventListener(
       "input",
       debounce((e) => {
@@ -66,7 +69,7 @@ export class MatchesPage {
     for (const id of ["#m-pager-top", "#m-pager-bottom"])
       this.c.querySelector(id).style.opacity = "0.4";
     try {
-      const params = new URLSearchParams({ page: this.page });
+      const params = new URLSearchParams({ page: String(this.page) });
       if (this.q) params.set("q", this.q);
       if (this.only) params.set("only_suggested", "true");
       if (this.ident) params.set("identical", "true");
@@ -109,7 +112,7 @@ export class MatchesPage {
                         <span class="sub">${link}</span></div></td>
                     <td>
                         <button class="btn btn-primary btn-sm" data-m="${i}" ${s ? "" : "disabled"}>Match</button>
-                        <button class="btn btn-ghost btn-sm" data-n="${i}">No match</button>
+                        <button class="btn btn-ghost btn-sm" data-n="${i}">Manual…</button>
                     </td></tr>`;
             })
             .join("")
@@ -134,7 +137,7 @@ export class MatchesPage {
           Toast.success("Artist saved");
           this._load();
         } catch (e) {
-          Toast.error(e.message);
+          Toast.error(errorMessage(e));
         }
       };
       body.querySelectorAll("[data-as]").forEach((b) =>
@@ -161,7 +164,7 @@ export class MatchesPage {
       for (const id of ["#m-pager-top", "#m-pager-bottom"])
         this.c.querySelector(id).style.opacity = "";
       if (req === this._request && body.isConnected)
-        body.innerHTML = `<tr><td colspan="7" class="empty-cell">${esc(e.message)}</td></tr>`;
+        body.innerHTML = `<tr><td colspan="7" class="empty-cell">${esc(errorMessage(e))}</td></tr>`;
     }
   }
 
@@ -184,7 +187,7 @@ export class MatchesPage {
         : Toast.success("Saved to Shopify");
       this._load();
     } catch (e) {
-      Toast.error(e.message);
+      Toast.error(errorMessage(e));
     }
   }
 
@@ -248,7 +251,10 @@ export class MatchesPage {
               <input class="input" name="vtitle" readonly></div>
           </div>
           <label class="check-row"><input type="checkbox" name="upd"><span>Update product and variant titles</span></label>`;
-    const f = (n) => body.querySelector(`[name=${n}]`);
+    /** @param {string} n @returns {HTMLInputElement} */
+    const f = n => /** @type {HTMLInputElement} */ (
+      body.querySelector(`[name="${n}"]`)
+    );
     const sync = () => {
       f("vtitle").value = variantTitle(
         f("edition").value.trim(), f("color").value.trim(), f("attributes").value.trim());
@@ -257,8 +263,12 @@ export class MatchesPage {
         f("vtitle").value !== p.variant_title;
     };
     const pick = () => {
-      const s =
-        cands[+body.querySelector("[name=cand]:checked").value].suggested;
+      const selected = /** @type {HTMLInputElement|null} */ (
+        body.querySelector('[name="cand"]:checked')
+      );
+      if (!selected) return;
+      
+      const s = cands[+selected.value].suggested;
       f("title").value = s.title;
       f("edition").value = s.edition;
       f("color").value = s.color;
@@ -281,7 +291,11 @@ export class MatchesPage {
           label: "Confirm",
           cls: "btn-primary",
           onClick: () => {
-            const c = cands[+body.querySelector("[name=cand]:checked").value];
+            const selected = /** @type {HTMLInputElement|null} */ (
+              body.querySelector('[name="cand"]:checked')
+            );
+            if (!selected) return;
+            const c = cands[+selected.value];
             const upd = f("upd").checked;
             this._save(
               p,
@@ -307,6 +321,12 @@ export class MatchesPage {
                 <div class="input-group"><label class="input-label">Title</label>
                 <input class="input" name="title" value="${esc(p.title)}"></div>
             </div>`;
+    const upcInput = /** @type {HTMLInputElement} */ (
+      body.querySelector('[name="upc"]')
+    );
+    const titleInput = /** @type {HTMLInputElement} */ (
+      body.querySelector('[name="title"]')
+    );
     Modal.open({
       title: "No match",
       body,
@@ -316,9 +336,9 @@ export class MatchesPage {
           label: "Save manual",
           cls: "btn-primary",
           onClick: () => {
-            const upc = body.querySelector("[name=upc]").value.trim();
+            const upc = upcInput.value.trim();
             if (!upc) return Toast.error("UPC required");
-            this._save(p, upc, body.querySelector("[name=title]").value.trim());
+            this._save(p, upc, titleInput.value.trim());
           },
         },
         {
@@ -335,7 +355,7 @@ export class MatchesPage {
                 ? this._match(p, items)
                 : Toast.info("No search results");
               } catch (e) {
-                Toast.error(e.message);
+                Toast.error(errorMessage(e));
               }
               btn.disabled = false;
               btn.textContent = label;

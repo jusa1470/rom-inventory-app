@@ -1,6 +1,6 @@
 from app.db.app_config import get_config, is_dry_run, upsert_config
 from app.db.artists import (
-    add_alias, alias_for, alias_map, canon, list_aliases, mismatches, 
+    add_alias, alias_map, canon, list_aliases, mismatches, 
     remove_alias, set_ignored, vendor_changes
 )
 from app.db.connection import get_conn, transaction
@@ -44,7 +44,7 @@ __all__: list[str] = [
     "get_config", "is_dry_run", "upsert_config",
     
     # Artists functions
-    "add_alias", "alias_for", "alias_map", "canon", "list_aliases", "mismatches", 
+    "add_alias", "alias_map", "canon", "list_aliases", "mismatches", 
     "remove_alias", "set_ignored", "vendor_changes",
     
     # Connection functions

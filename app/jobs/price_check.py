@@ -2,7 +2,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from app import config, db
-from app.jobs.tracker import is_cancelled, update
+from app.jobs.tracker import final_status, is_cancelled, update
 from app.webami import WebamiClient
 from app.webami.webami_client import find_match
 from app.webami.webami_helper import WEBAMI_FMT
@@ -69,7 +69,7 @@ def _check(job_id, base_url, username, password) -> dict:
             done += 1
             update(job_id, progress=done, workers=client.limiter.limit,
                    message=f"Checked {done} of {len(vs)} variants…")
-    status = "cancelled" if is_cancelled(job_id) else "partial" if errors else "done"
+    status = final_status(job_id, errors)
     db.log_sync("price_check", status, f"checked:{done} review:{review} errors:{errors}")
     update(job_id, message=f"{status.capitalize()} - {done} checked, {review} need review")
     return {"status": status, "synced": done, "errors": errors}

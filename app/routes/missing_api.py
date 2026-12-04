@@ -6,7 +6,7 @@ from app import db
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
 from app.routes.sync_api import sync_after_push
-from app.shopify.shopify_client import ShopifyClient
+from app.routes.common import shopify
 
 router = APIRouter(prefix="/api/missing", tags=["missing"], dependencies=[Depends(require_session)])
 Kind = Literal["products", "variants"]
@@ -30,8 +30,9 @@ class Push(BaseModel):
 @router.get("")
 def missing(kind: Kind = "products", q: str | None = None,
             fields: list[str] | None = Query(None), page: int = Query(1, ge=1),
-            per_page: int = Query(50, ge=1, le=200)):
-    res = db.list_missing(kind, fields or [], q.strip() if q else "", page, per_page)
+            per_page: int = Query(50, ge=1, le=200),
+            groups: list[str] | None = Query(None)):
+    res = db.list_missing(kind, fields or [], q.strip() if q else "", page, per_page, groups or [])
     return {**res, "page": page, "per_page": per_page}
 
 
@@ -54,13 +55,22 @@ def queue_remove(body: Items):
 
 def _do_product(client, cfg, cats, pid, f):
     f = {k: v.strip() for k, v in f.items() if (v or "").strip()}
-    price, image = f.pop("price", None), f.pop("image", None)
-    if price:
-        vs = [{"id": v["variant_id"], "price": price}
-              for v in db.get_product_detail(pid)["variants"]
-              if float(v["price"] or 0) <= 0]
-        if vs:
-            client.update_variants(pid, vs, cfg)
+    price, cost, weight, image = (f.pop(k, None) for k in ("price", "cost", "weight", "image"))
+    vs = []
+    for v in db.get_product_detail(pid)["variants"]:
+        d = {}
+        if price and float(v["price"] or 0) <= 0:
+            d["price"] = price
+        if cost and float(v["cost"] or 0) <= 0:
+            d["cost"] = cost
+        if weight and (float(v["weight"] or 0) <= 0 or not v["weight_unit"]):
+            d["weight"] = float(weight)
+        if d:
+            vs.append({"id": v["variant_id"], **d})
+    if vs:
+        client.update_variants(pid, vs, cfg)
+    if "tags" in f:
+        f["tags"] = [t.strip() for t in f["tags"].split(",") if t.strip()]
     if image:
         client.upload_image(pid, image)
     if "genres" in f:
@@ -97,11 +107,11 @@ def _do_variants(client, cfg, pid, items):
 
 
 @router.post("/queue/push")
-def queue_push(body: Push = Push(), creds: dict = Depends(get_creds)):
+def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True, "pushed": 0, "errors": []}
     cfg = db.get_config()
-    client = ShopifyClient(creds["shopify_store"], creds["shopify_token"])
+    client = shopify(creds)
     cats: dict = {}
     prods, vby = [], {}
     for r in db.mq_list():
@@ -146,6 +156,6 @@ def queue_push(body: Push = Push(), creds: dict = Depends(get_creds)):
                     continue
                 db.mq_remove([{"kind": "variants", "id": id_}])
                 pushed += 1
-    if pushed:
+    if sync and pushed:
         sync_after_push(creds)
     return {"ok": not errors, "pushed": pushed, "errors": errors}

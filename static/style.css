@@ -30,7 +30,6 @@ h1, h2 { font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.04em; line-hei
 .muted { color: var(--text-muted); font-size: 12px; }
 .mono { font-family: 'DM Mono', monospace; }
 .row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
-.col { display: flex; flex-direction: column; gap: 12px; }
 
 /* ── Login ──────────────────────────────────────────────────────── */
 .login { height: 100%; display: grid; place-items: center; }
@@ -169,6 +168,7 @@ tbody tr:hover { background: var(--bg-raised); }
 .badge-active { background: rgba(0,113,188,0.15); color: var(--blue); }
 .badge-draft { background: rgba(138,154,181,0.15); color: var(--text-secondary); }
 .badge-error { background: rgba(226,59,68,0.15); color: var(--red); }
+.badge-optional { background: rgba(245,197,24,0.15); color: #f5c518; }
 
 /* ── Dashboard ──────────────────────────────────────────────────── */
 .stat-card {
@@ -332,3 +332,30 @@ select.input { cursor: pointer; }
 .fit td { max-width: none; overflow: hidden; text-overflow: ellipsis; }
 .fit .pair { min-width: 0; }
 .fit .pair > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+input[type="checkbox"], input[type="radio"] { accent-color: var(--blue); cursor: pointer; }
+.btn:focus-visible, .nav-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.check-row:hover { color: var(--blue); }
+#products-body tr { cursor: pointer; }
+.modal-footer {
+  position: sticky; bottom: -28px; z-index: 5; background: var(--bg-card);
+  margin-bottom: -28px; padding: 12px 0 20px; border-top: 1px solid var(--border);
+}
+
+.btn.loading, .btn.busy { pointer-events: none; opacity: 0.7; }
+.btn.loading::before, .btn.busy::before {
+  content: ''; width: 12px; height: 12px; flex-shrink: 0;
+  border: 2px solid var(--border-light); border-top-color: currentColor;
+  border-radius: 50%; animation: spin 0.7s linear infinite;
+}
+
+.page > .table-wrap { max-height: max(320px, calc(100vh - 240px)); overflow: auto; }
+.page > .table-wrap thead { position: sticky; top: 0; z-index: 2; }
+.dialog {
+  margin: auto; width: 420px; max-width: 92vw; padding: 24px;
+  background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--border-light); border-radius: var(--radius-lg);
+}
+.dialog::backdrop { background: rgba(0,0,0,0.6); }
+.dialog .input { margin-top: 12px; }
+.dialog-actions { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 20px; }

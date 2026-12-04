@@ -32,3 +32,6 @@ General rules:
     a. Product Required Fields: Title, Product Type, Vendor, Category, MF Type, Price, Cost per item
     b. Product Optional Fields: Image, Weight, Weight Unit, MF UPC
     c. No Variant
+
+
+    clean up any duplicated code - either remove or put into a helper or something

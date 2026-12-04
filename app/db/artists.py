@@ -1,7 +1,6 @@
 import re
 
 from app.db.connection import get_conn, rows, transaction
-from app.webami.webami_helper import norm
 
 
 _VARIOUS = {"various", "various artist", "various artists", "v/a", "v.a."}
@@ -53,11 +52,6 @@ def vendor_changes() -> list[dict]:
             out.append({"product_id": r["product_id"], "title": r["title"],
                         "vendor": r["vendor"], "new_vendor": new})
     return out
-
-
-def alias_for(name, amap: dict | None = None) -> str | None:
-    amap = alias_map() if amap is None else amap
-    return amap.get(key(name))
 
 
 def mismatches() -> list[dict]:

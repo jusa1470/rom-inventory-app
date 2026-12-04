@@ -1,5 +1,6 @@
 import { API } from "../api.js";
 import { Modal } from "../components/modal.js";
+import { pushEach, pushToast } from "../components/push.js";
 import { Toast } from "../components/toast.js";
 import { Fmt, esc, truncCell } from "../util.js";
 
@@ -172,8 +173,8 @@ export class SettingsPage {
       const add = async () => {
         try {
           await API.post("/api/artists", {
-            alias: card.querySelector("[name=alias]").value,
-            canonical: card.querySelector("[name=canonical]").value,
+            alias: /** @type {HTMLInputElement} */ (card.querySelector("[name=alias]")).value,
+            canonical: /** @type {HTMLInputElement} */ (card.querySelector("[name=canonical]")).value,
           });
           draw();
         } catch (e) {
@@ -183,7 +184,7 @@ export class SettingsPage {
       card.querySelector("#art-add").addEventListener("click", add);
       card.querySelector("#art-exp").addEventListener("click", (e) => {
         const on = card.querySelector("#art-list").classList.toggle("expanded");
-        e.target.textContent = on ? "Collapse" : "Expand";
+        /** @type {HTMLButtonElement} */ (e.target).textContent = on ? "Collapse" : "Expand";
       });
       if (wasExp) {
         const l = card.querySelector("#art-list");
@@ -194,7 +195,7 @@ export class SettingsPage {
       card
         .querySelector("[name=canonical]")
         .addEventListener("keydown", (e) => {
-          if (e.key === "Enter") {
+          if (/** @type {KeyboardEvent} */ (e).key === "Enter") {
             e.preventDefault();
             add();
           }
@@ -216,7 +217,7 @@ export class SettingsPage {
               </tbody></table></div>`;
           body.querySelector("#rv-all").addEventListener("change", (e) =>
             body.querySelectorAll("[data-id]").forEach((c) => {
-              c.checked = e.target.checked;
+              /** @type {HTMLInputElement} */ (c).checked = /** @type {HTMLInputElement} */ (e.target).checked;
             }),
           );
           Modal.open({
@@ -225,26 +226,14 @@ export class SettingsPage {
             width: "96vw",
             buttons: [
               { label: 'Apply to Shopify', cls: 'btn-primary', onClick: async btn => {
-                const ids = [...body.querySelectorAll('[data-id]:checked')].map(c => c.dataset.id);
+                const ids = [...body.querySelectorAll('[data-id]:checked')].map(c => /** @type {HTMLButtonElement} */ (c).dataset.id);
                 if (!ids.length) return;
-                const label = btn.textContent;
-                btn.disabled = true;
-                btn.innerHTML = `<span class="spinner"></span>Applying ${ids.length}…`;
-                try {
-                  const r = await API.post('/api/artists/apply', { product_ids: ids });
-                    Modal.close();
-                    if (r.dry_run) Toast.warning("Test mode: nothing written");
-                    else if (r.errors.length)
-                      Toast.warning(
-                        `Updated ${r.updated}; ${r.errors.length} failed: ${r.errors[0]}`,
-                      );
-                    else Toast.success(`Updated ${r.updated} products`);
-                  } catch (e) {
-                    Toast.error(e.message);
-                    btn.disabled = false;
-                    btn.textContent = label;
-                  }
-                } },
+                const { results, errors, dry } = await pushEach(btn, ids,
+                  id => API.post('/api/artists/apply?sync=false', { product_ids: [id] }));
+                const updated = results.reduce((n, r) => n + r.updated, 0);
+                Modal.close();
+                pushToast({ errors, dry }, `Updated ${updated} products`);
+              } },
                 { label: 'Cancel', onClick: Modal.close },
             ],
           });
@@ -266,7 +255,7 @@ export class SettingsPage {
         const tb = body.querySelector('#mm-body');
         const q = r => `vendor=${encodeURIComponent(r.vendor)}&artist=${encodeURIComponent(r.artist)}`;
         const rows = () => {
-          const show = body.querySelector('#mm-show').checked;
+          const show = /** @type {HTMLInputElement} */ (body.querySelector('#mm-show')).checked;
           const list = items.filter(r => show || !r.ignored);
           tb.innerHTML = list.length ? list.map(r => `<tr>
             <td>${truncCell(r.title)}</td><td>${esc(r.vendor)}</td><td>${esc(r.artist)}</td>
@@ -285,7 +274,7 @@ export class SettingsPage {
           } catch (e) { Toast.error(e.message); }
         };
         tb.addEventListener('click', async ev => {
-          const b = ev.target.closest('button');
+          const b = /** @type {HTMLButtonElement} */ (ev.target).closest('button');
           if (!b) return;
           const d = b.dataset;
           if (d.s != null) { const r = items[+d.s]; return add(+d.s, r.artist, r.vendor); }
@@ -307,10 +296,11 @@ export class SettingsPage {
               <td><input class="input" name="ec" value="${esc(r.vendor)}" style="height:28px"></td>
               <td><button class="btn btn-primary btn-sm" data-ok>Save</button>
                   <button class="btn btn-ghost btn-sm" data-no>Cancel</button></td>`;
-            const save = () => add(i, tr.querySelector('[name=ea]').value, tr.querySelector('[name=ec]').value);
+            const save = () => add(i, /** @type {HTMLInputElement} */ (tr.querySelector('[name=ea]')).value, 
+                  /** @type {HTMLInputElement} */ (tr.querySelector('[name=ec]')).value);
             tr.querySelector('[data-ok]').addEventListener('click', save);
             tr.querySelector('[name=ec]').addEventListener('keydown', e => {
-              if (e.key === 'Enter') { e.preventDefault(); save(); }
+              if (/** @type {KeyboardEvent} */ (e).key === 'Enter') { /** @type {KeyboardEvent} */ (e).preventDefault(); save(); }
             });
             tr.querySelector('[data-no]').addEventListener('click', rows);
           }
@@ -324,7 +314,7 @@ export class SettingsPage {
         b.addEventListener("click", async () => {
           try {
             await API.delete(
-              `/api/artists?alias=${encodeURIComponent(b.dataset.rm)}`,
+              `/api/artists?alias=${encodeURIComponent(/** @type {HTMLButtonElement} */ (b).dataset.rm)}`,
             );
             draw();
           } catch (e) {

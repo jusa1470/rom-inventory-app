@@ -80,6 +80,10 @@ def is_cancelled(job_id: str) -> bool:
         return bool(_jobs.get(job_id, {}).get("cancelled"))
 
 
+def final_status(job_id: str, errors: int) -> str:
+    return "cancelled" if is_cancelled(job_id) else "partial" if errors else "done"
+
+
 def get_running() -> list[dict[str, Any]]:
     with _lock:
         return [dict(j) for j in _jobs.values() if j["status"] == "running"]

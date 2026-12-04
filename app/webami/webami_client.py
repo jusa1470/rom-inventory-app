@@ -5,7 +5,6 @@ import re
 import threading
 from datetime import datetime
 import time
-from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup

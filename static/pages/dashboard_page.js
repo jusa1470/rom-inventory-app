@@ -1,6 +1,7 @@
 import { API } from '../api.js';
+import { Dialog } from '../components/dialog.js';
 import { Toast } from '../components/toast.js';
-import { Fmt, esc } from '../util.js';
+import { Fmt, errorMessage, esc } from '../util.js';
 
 const POLL_MS = 1000;
 const EXPORT_RE = /preparing the export/i;
@@ -92,8 +93,8 @@ export class DashboardPage {
     this.$('btn-webami-products').addEventListener('click', () => this._start(wp, false, wm));
     this.$('btn-webami-update').addEventListener('click', () =>
       this._start({ ...wp, update: true }, false, wm));
-    this.$('btn-webami-refetch').addEventListener('click', () => {
-      if (!confirm('Delete all WebAMI products and re-fetch them from WebAMI?')) return;
+    this.$('btn-webami-refetch').addEventListener('click', async () => {
+      if (!await Dialog.confirm('Delete all WebAMI products and re-fetch them from WebAMI?', { danger: true })) return;
       this._start({ ...wp, refetch: true }, false, wm);
     });
 
@@ -145,10 +146,10 @@ export class DashboardPage {
       await this._follow(ui, job_id, s);
     } catch (e) {
       if (e.status === 409) {
-        Toast.warning(e.message);
+        Toast.warning(errorMessage(e));
         this._resumeRunning(s);
       } else {
-        Toast.error(e.message);
+        Toast.error(errorMessage(e));
       }
     }
   }
@@ -177,7 +178,7 @@ export class DashboardPage {
         await sleep(POLL_MS);
       }
     } catch (e) {
-      Toast.error(e.message);
+      Toast.error(errorMessage(e));
     } finally {
       this._jobs[s.key] = null;
       this._starts[s.key] = null;
@@ -206,7 +207,7 @@ export class DashboardPage {
       await API.post(`/api/sync/cancel/${id}`);
       Toast.info('Cancelling…');
     } catch (e) {
-      Toast.error(e.message);
+      Toast.error(errorMessage(e));
     }
   }
 
@@ -225,7 +226,7 @@ export class DashboardPage {
       this.$('stat-wproducts').textContent = w.products.toLocaleString();
       this.$('stat-last-webami').textContent = Fmt.datetime(w.last_sync);
     } catch (e) {
-      Toast.error('Failed to load stats: ' + e.message);
+      Toast.error('Failed to load stats: ' + errorMessage(e));
     }
   }
 

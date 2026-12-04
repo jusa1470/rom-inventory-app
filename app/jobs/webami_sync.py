@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 
 from app import config, db
-from app.jobs.tracker import is_cancelled, update
+from app.jobs.tracker import final_status, is_cancelled, update
 from app.webami import WebamiClient
 from app.webami.webami_client import find_match
 
@@ -114,7 +114,7 @@ def _sync(job_id, base_url, username, password) -> dict:
 
     if not is_cancelled(job_id):
         errors += _resolve(client, job_id)
-    status = "cancelled" if is_cancelled(job_id) else "partial" if errors else "done"
+    status = final_status(job_id, errors)
     db.log_sync("webami_sync", status, f"synced:{synced} errors:{errors}")
     update(job_id, progress=synced + errors,
            message=f"{status.capitalize()} - {synced} orders synced, {errors} errors")
@@ -133,7 +133,7 @@ def run_webami_resolve(job_id: str, base_url: str, username: str, password: str,
     except Exception as exc:
         db.log_sync("webami_resolve", "error", str(exc))
         raise
-    status = "cancelled" if is_cancelled(job_id) else "partial" if errors else "done"
+    status = final_status(job_id, errors)
     db.log_sync("webami_resolve", status, f"errors:{errors}")
     update(job_id, message=f"{status.capitalize()} - {errors} errors")
     return {"status": status, "synced": db.get_webami_stats()["products"], "errors": errors}

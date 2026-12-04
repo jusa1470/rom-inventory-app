@@ -2,6 +2,7 @@ import json
 from typing import Optional
 
 from app.db.connection import get_conn, row, rows, strip_gid, transaction
+from app.rules import media_sql, used_sql
 
 
 SORT_COLUMNS: dict[str, str] = {
@@ -26,9 +27,7 @@ VALUE_FILTERS: dict[str, str] = {"status": "status", "category": "category_name"
 LIST_FILTERS: dict[str, str] = {"genres": "genres", "tags": "tags"}
 
 _DEFAULT_MEDIA = (
-    "COALESCE(type, product_type) IN ('Vinyl','CD','Cassette') "
-    "AND TRIM(title) NOT LIKE '%- U' "
-    "AND (',' || LOWER(REPLACE(COALESCE(tags,''),' ','')) || ',') NOT LIKE '%used%' "
+    f"{media_sql()} AND NOT {used_sql()} "
     "AND EXISTS (SELECT 1 FROM shopify_variants v WHERE v.product_id=shopify_products.product_id "
     "AND COALESCE(v.title,'') IN ('','Default Title'))")
 
@@ -319,9 +318,11 @@ def add_local_variants(product_id: str, variants: list[dict], created: list[dict
                 **{k: v[k] for k in _V_COLS if k in v},
                 "weight_unit": "POUNDS" if "weight" in v else None,
             })
+        ids = [c["id"] for c in created]
         conn.execute(
-            "DELETE FROM shopify_variants WHERE product_id=? AND (title IS NULL OR title='Default Title')",
-            (product_id,))
+            "DELETE FROM shopify_variants WHERE product_id=? AND (title IS NULL OR title='Default Title') "
+            f"AND variant_id NOT IN ({','.join('?' * len(ids))})",
+            (product_id, *ids))
 
 
 def delete_products_not_synced_since(ts: str) -> int:
@@ -364,7 +365,7 @@ def find_product(title: str, vendor: str, type: str = ""):
     from app.webami.webami_helper import norm
     t, v, ty = norm(title), (vendor or "").strip().lower(), (type or "").lower()
     for r in get_conn().execute(
-            "SELECT product_id, title, vendor, type, product_type FROM shopify_products"):
+            f"SELECT product_id, title, vendor, type, product_type FROM shopify_products WHERE NOT {used_sql()}"):
         if (norm(r["title"]) == t and (r["vendor"] or "").strip().lower() == v
                 and (r["type"] or r["product_type"] or "").lower() == ty):
             return {"product_id": r["product_id"], "title": r["title"]}

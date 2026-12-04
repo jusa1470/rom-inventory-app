@@ -1,5 +1,7 @@
 import { API } from '../api.js';
+import { Dialog } from '../components/dialog.js';
 import { Modal } from '../components/modal.js';
+import { pushEach, pushToast } from '../components/push.js';
 import { Toast } from '../components/toast.js';
 import { Fmt, debounce, esc, truncCell } from '../util.js';
 
@@ -105,7 +107,7 @@ export class ReviewPage {
     $('#rv-toff').addEventListener('click', () => { this.items.filter(tdiff).forEach(r => this.toff.add(k(r))); this._draw(); });
     $('#rv-rmsel').addEventListener('click', () => this._remove([...this.sel]));
     $('#rv-rmall').addEventListener('click', async () => {
-      if (!confirm('Remove everything from the queue?')) return;
+      if (!await Dialog.confirm('Remove everything from the queue?', { danger: true })) return;
       try { await API.delete('/api/orders/queue'); await this._load(); } catch (e) { Toast.error(e.message); }
     });
     $('#rv-push').addEventListener('click', () => this._push());
@@ -220,7 +222,7 @@ export class ReviewPage {
 
   async _remove(keys, quiet = false) {
     if (!keys.length) return Toast.info('Nothing selected');
-    if (!quiet && !confirm(`Remove ${keys.length} from queue?`)) return;
+    if (!quiet && !await Dialog.confirm(`Remove ${keys.length} from queue?`, { danger: true })) return;
     try { await API.post('/api/orders/queue/remove', { keys }); await this._load(); }
     catch (e) { Toast.error(e.message); }
   }
@@ -229,27 +231,15 @@ export class ReviewPage {
     const chosen = this.items.filter(r => this.sel.has(k(r)));
     if (!chosen.length) return Toast.info('Nothing selected');
     const n = chosen.filter(isNew).length;
-    if (n && !confirm(`${n} line(s) will create new products/variants. Continue?`)) return;
-    const btn = this.c.querySelector('#rv-push');
-    const label = btn.textContent;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span>Pushing…';
-    try {
-      const r = await API.post('/api/orders/queue/push', {
-        keys: chosen.map(k),
-        cost_keys: chosen.filter(x => diff(x) && this.on.has(k(x))).map(k),
-        title_keys: chosen.filter(x => tdiff(x) && !this.toff.has(k(x))).map(k),
-      });
-      if (r.dry_run) Toast.warning('Test mode: nothing written');
-      else {
-        const msg = `Updated ${r.updated}, new variants ${r.variants}, new products ${r.created}`;
-        r.errors.length ? Toast.warning(`${msg}; ${r.errors[0]}`) : Toast.success(msg);
-      }
-      await this._load();
-    } catch (e) { Toast.error(e.message); }
-    btn.disabled = false;
-    btn.textContent = label;
-    this._draw();
+    if (n && !await Dialog.confirm(`${n} line(s) will create new products/variants. Continue?`)) return;
+    const cost_keys = chosen.filter(x => diff(x) && this.on.has(k(x))).map(k);
+    const title_keys = chosen.filter(x => tdiff(x) && !this.toff.has(k(x))).map(k);
+    const { results, errors, dry } = await pushEach(this.c.querySelector('#rv-push'), chosen.map(k),
+      key => API.post('/api/orders/queue/push?sync=false', { keys: [key], cost_keys, title_keys }));
+    const sum = f => results.reduce((t, r) => t + r[f], 0);
+    const msg = `Updated ${sum('updated')}, new variants ${sum('variants')}, new products ${sum('created')}`;
+    pushToast({ errors, dry }, msg);
+    await this._load();
   }
 
   async _options(r) {
@@ -279,20 +269,25 @@ export class ReviewPage {
             <button class="btn btn-ghost btn-sm" data-use="${esc(v.variant_id)}" data-diff="${v.upc && v.upc !== r.upc ? 1 : ''}">Use this variant</button></div>`).join('')}</td>
           <td><button class="btn btn-ghost btn-sm" data-nv="${esc(p.product_id)}">New variant here</button></td></tr>`).join('')}
         </tbody></table></div>` : '<div class="muted" style="margin-top:12px">No results</div>';
-      list.querySelectorAll('[data-use]').forEach(b => b.addEventListener('click', () => {
-        if (b.dataset.diff && !confirm('This variant has a different UPC. Overwrite it?')) return;
-        set({ action: 'use', variant_id: b.dataset.use });
+      list.querySelectorAll('[data-use]').forEach(b => b.addEventListener('click', async () => {
+        if (/** @type {HTMLButtonElement} */ (b).dataset.diff && !await Dialog.confirm('This variant has a different UPC. Overwrite it?', { danger: true })) return;
+        set({ action: 'use', variant_id: /** @type {HTMLButtonElement} */ (b).dataset.use });
       }));
       list.querySelectorAll('[data-nv]').forEach(b => b.addEventListener('click', () =>
-        set({ action: 'variant', product_id: b.dataset.nv })));
+        set({ action: 'variant', product_id: /** @type {HTMLButtonElement} */ (b).dataset.nv })));
     };
     const load = async q => {
       try { ({ items: found } = await API.get(`${base}/options?q=${encodeURIComponent(q)}`)); draw(); }
       catch (e) { Toast.error(e.message); }
     };
     const qi = body.querySelector('#op-q');
-    body.querySelector('#op-go').addEventListener('click', () => load(qi.value.trim()));
-    qi.addEventListener('keydown', e => { if (e.key === 'Enter') load(qi.value.trim()); });
+    body.querySelector('#op-go').addEventListener('click', () => load((/** @type {HTMLInputElement} */ (qi)).value.trim()));
+
+    qi.addEventListener('keydown', e => {
+        if (/** @type {KeyboardEvent} */ (e).key === 'Enter') {
+            load((/** @type {HTMLInputElement} */ (qi)).value.trim());
+        }
+    });
     await load('');
     Modal.open({
       title: 'Choose Shopify match', body, width: '96vw',

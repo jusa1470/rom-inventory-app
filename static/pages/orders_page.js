@@ -1,4 +1,5 @@
 import { API } from '../api.js';
+import { Dialog } from '../components/dialog.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
 import { Fmt, WEBAMI_URL, buildPager, debounce, esc, truncCell } from '../util.js';
@@ -125,6 +126,9 @@ export class OrdersPage {
       Toast.error(e.message);
       return;
     }
+    const same = this._order === guid;
+    const top = same ? this.c.scrollTop : 0;
+    const tableTop = same ? this.c.querySelector('.table-wrap')?.scrollTop || 0 : 0;
     this._order = guid;
     const d = (this.draft[guid] ||= {});
     const total = o.items.reduce((n, i) => n + (i.quantity || 0) * (i.price || 0), 0);
@@ -186,7 +190,9 @@ export class OrdersPage {
           </table>
         </div>
       </div>`;
-    this.c.querySelector('#o-back').addEventListener('click', () => this._showList());
+      this.c.scrollTop = top;
+      this.c.querySelector('.table-wrap').scrollTop = tableTop;
+      this.c.querySelector('#o-back').addEventListener('click', () => this._showList());
     this.c.querySelectorAll('button[data-pid]').forEach(b =>
       b.addEventListener('click', () => this._openProduct(b.dataset.pid)));
     this.c.querySelectorAll('[data-recv]').forEach(i => i.addEventListener('input', () => {
@@ -206,9 +212,12 @@ export class OrdersPage {
       this._openOrder(guid);
     }));
     this.c.querySelector('#i-only').addEventListener('change', e => { this.item.only = e.target.value; this._openOrder(guid); });
-    this.c.querySelector('#i-q').addEventListener('input', debounce(e => {
-      this.item.q = e.target.value.trim();
-      this._openOrder(guid);
+    this.c.querySelector('#i-q').addEventListener('input', debounce(async e => {
+      this.item.q = e.target.value;
+      await this._openOrder(guid);
+      const input = this.c.querySelector('#i-q');
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
     }));
     this.c.querySelector('#o-queue2').addEventListener('click', () => this._showReview());
     this.c.querySelector('#o-hist').addEventListener('click', () => this._receipts(guid));
@@ -325,7 +334,7 @@ export class OrdersPage {
           : `<button class="btn btn-ghost btn-sm" data-undo="${r.id}">Undo</button>`}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="muted">No receipts</div>';
     body.querySelectorAll('[data-undo]').forEach(b => b.addEventListener('click', async () => {
-      if (!confirm('Undo this receipt? Inventory will be reduced.')) return;
+      if (!await Dialog.confirm('Undo this receipt? Inventory will be reduced.', { danger: true })) return;
       try {
         const r = await API.post(`/api/orders/receipts/${b.dataset.undo}/undo`);
         if (r.dry_run) return Toast.warning('Test mode: nothing written');

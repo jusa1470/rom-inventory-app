@@ -90,3 +90,18 @@ export function splitVariantTitle(t) {
   }
   return { e: e || "Standard", c, a };
 }
+
+export const sellPrice = cost => (cost / 0.66).toFixed(2);
+
+export function mixin(target, ...sources) {
+  for (const source of sources) {
+    const { constructor, ...methods } = Object.getOwnPropertyDescriptors(source.prototype);
+    Object.defineProperties(target.prototype, methods);
+  }
+}
+
+/**
+ * @param {unknown} e
+ */
+export const errorMessage = (e) =>
+  e instanceof Error ? e.message : String(e);
