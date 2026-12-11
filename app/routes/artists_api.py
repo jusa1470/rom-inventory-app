@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app import config, db
+from app import db
 from app.auth import get_creds, require_session
 from app.routes.sync_api import sync_after_push
 from app.routes.common import shopify

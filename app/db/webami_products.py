@@ -4,7 +4,7 @@ from difflib import SequenceMatcher
 from app import config, db
 from app.db.artists import alias_map, canon, key
 from app.db.connection import get_conn, rows, transaction
-from app.rules import media_sql, used_sql, used_sql
+from app.rules import media_sql, used_sql
 from app.webami.webami_classify import kw_eval, suggest_parts
 from app.webami.webami_helper import (
     _COLS, fingerprint, format_ok, norm, simplify, tokens)

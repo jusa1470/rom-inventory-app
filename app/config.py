@@ -17,6 +17,8 @@ WEBAMI_WORKERS_START = 4
 WEBAMI_WORKERS_MIN = 1
 WEBAMI_WORKERS_MAX = 20
 
+DISCOGS_BASE_URL = os.environ.get("RECORDSYNC_DISCOGS_URL", "https://api.discogs.com")
+
 # Must exactly match a redirect URL registered on the Shopify app.
 OAUTH_REDIRECT_URI = os.environ.get(
     "RECORDSYNC_OAUTH_REDIRECT", "http://localhost:8000/api/auth/callback"

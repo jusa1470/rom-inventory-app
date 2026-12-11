@@ -8,6 +8,10 @@ credentials.json:
     "test_shopify_token": "...",
     "shopify_client_id": "...", 
     "shopify_client_secret": "..."
+    "webami_username": "...",
+    "webami_password": "...",
+    "discogs_consumer_key": "...",
+    "discogs_consumer_secret": "..."
 }
 
 Usage: python tools/build_vault.py

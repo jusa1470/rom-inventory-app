@@ -63,21 +63,16 @@ def _mm_sql():
             f"AND ({e('p.category_name')}='' OR p.category_name=m.c)))")
 
 
-def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
-                 per_page: int = 50, groups: list[str] | None = None) -> dict:
-    conn = get_conn()
-    flags = FIELDS[kind]
-    media, used = media_sql("p."), used_sql("p.")
+def _product_flags(base: dict, media: str, used: str, fields: list[str]) -> dict:
     nonmed = f"(NOT {media})"
     pv = "FROM shopify_variants x WHERE x.product_id=p.product_id"
     tg = "(','||REPLACE(LOWER(COALESCE(p.tags,'')),', ',',')||',')"
     um = f"({media} AND {used})"
     cost_for = f"({nonmed} OR {um})" if "cost" in fields else nonmed
     has = lambda cond: f"EXISTS (SELECT 1 {pv} AND {cond})"
-    if kind == "products":
-        flags = {**flags,
-            "title": f"({_E('p.title')} OR ({um} AND p.title NOT LIKE '%- U'))",
-            "genres": f"({media} AND NOT {used} AND {flags['genres']})",
+    return {**base,
+        "title": f"({_E('p.title')} OR ({um} AND p.title NOT LIKE '%- U'))",
+            "genres": f"({media} AND NOT {used} AND {base['genres']})",
             "tags": f"({media} AND (instr({tg}, ','||LOWER({type_sql('p.')})||',')=0 "
                     f"OR (NOT {used} AND instr({tg}, ',new,')=0) "
                     f"OR ({used} AND COALESCE(p.tags,'') NOT LIKE '%used%')))",
@@ -88,96 +83,130 @@ def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
             "image": f"(({um} OR {nonmed}) AND NOT EXISTS (SELECT 1 FROM shopify_images i "
                     "WHERE i.product_id=p.product_id AND COALESCE(i.url,'')!=''))",
             "upc": f"({nonmed} AND COALESCE(TRIM(p.upc),'')='' AND NOT {has('COALESCE(x.upc,' + chr(39)*2 + ')!=' + chr(39)*2)})",
-        }
-    use = [f for f in fields if f in flags] or [f for f in flags if f not in OPTIONAL[kind]]
-    sel = ", ".join(f"({flags[f]}) AS f_{f}" for f in flags)
-    sel += f", {media} AS is_media, {used} AS is_used_row"
+    }
+
+
+def _where(kind, flags, use, media, used, groups, q):
     where = "(" + " OR ".join(flags[f] for f in use) + ")"
     if kind == "variants":
         where += f" AND {media} AND NOT {used}"
     conds = {"media": media, "other": f"NOT {media}", "new": f"NOT {used}", "used": used}
     for pair in (("media", "other"), ("new", "used")):
-        picked = [conds[g] for g in pair if g in (groups or [])]
+        picked = [conds[g] for g in pair if g in groups]
         if picked:
             where += f" AND ({' OR '.join(picked)})"
-    params: list = []
+    params = [f"%{q}%"] * 2 if q else []
     if q:
         where += " AND (p.title LIKE ? OR p.vendor LIKE ?)"
-        params = [f"%{q}%"] * 2
+    return where, params
+
+
+def _source(kind: str) -> tuple[str, str, str]:
     if kind == "products":
-        frm = "FROM shopify_products p"
-        cols = ("p.product_id AS id, p.product_id, p.title, p.vendor, NULL AS variant_id, "
-                "NULL AS variant_title, p.type AS ptype, p.product_type AS pptype, "
-                "p.category_name AS pcat, p.tags AS ptags, "
-                "(SELECT x.upc FROM shopify_variants x WHERE x.product_id=p.product_id "
-                "AND COALESCE(x.upc,'')!='' LIMIT 1) AS u")
-        order = "p.title COLLATE NOCASE"
-    else:
-        frm = "FROM shopify_variants v JOIN shopify_products p ON p.product_id=v.product_id"
-        cols = ("v.variant_id AS id, p.product_id, p.title, p.vendor, v.variant_id, "
-                "v.title AS variant_title, p.type AS ptype, p.product_type AS pptype, v.upc AS u")
-        order = "p.title COLLATE NOCASE, v.rowid"
+        return ("FROM shopify_products p",
+                "p.product_id AS id, p.product_id, p.title, p.vendor, NULL AS variant_id, "
+                    "NULL AS variant_title, p.type AS ptype, p.product_type AS pptype, "
+                    "p.category_name AS pcat, p.tags AS ptags, "
+                    "(SELECT x.upc FROM shopify_variants x WHERE x.product_id=p.product_id "
+                    "AND COALESCE(x.upc,'')!='' LIMIT 1) AS u",
+                "p.title COLLATE NOCASE")
+    return ("FROM shopify_variants v JOIN shopify_products p ON p.product_id=v.product_id",
+            "v.variant_id AS id, p.product_id, p.title, p.vendor, v.variant_id, "
+                "v.title AS variant_title, p.type AS ptype, p.product_type AS pptype, v.upc AS u",
+            "p.title COLLATE NOCASE, v.rowid")
+
+
+def _staged(conn, kind: str) -> dict:
+    out: dict = {}
+    for r in conn.execute("SELECT id, field, value FROM missing_queue WHERE kind=?", (kind,)):
+        out.setdefault(r["id"], {})[r["field"]] = r["value"]
+    return out
+
+
+def _category(r, ptype, pptype, pcat):
+    c = next((x for n in (ptype, pptype, pcat) if n and (x := config.category(n))), None)
+    if "mismatch" in r["missing"]:
+        r["missing"].remove("mismatch")
+        cur = {"type": ptype, "product_type": pptype, "category": pcat}
+        exp = {"type": c["name"], "product_type": c["product_type"],
+               "category": c["category"].split(" > ")[-1]} if c else {}
+        bad = [k for k, v in cur.items() if v and v != exp.get(k)] or [k for k, v in cur.items() if v]
+        r["missing"] += [k for k in bad if k not in r["missing"]]
+        r["_bad"] = bad
+    return c
+
+
+def _local_match(r, ptype, pptype, cache):
+    from app.db.webami_products import _index, suggest_local
+    idx = cache.get("idx") or cache.setdefault("idx", _index())
+    cands = suggest_local({"title": r["title"], "vendor": r["vendor"] or "", "type": ptype,
+                           "product_type": pptype, "variant_title": r["variant_title"]}, idx)
+    return cands[0] if cands else None
+
+
+def _product_sug(r, sug, tags, cat, ptype):
+    if "tags" in r["missing"]:
+        have = [x.strip() for x in (tags or "").split(",") if x.strip()]
+        need = ["Used" if is_used(r["title"], tags) else "New", cat["name"] if cat else ptype]
+        low = [h.lower() for h in have]
+        sug["tags"] = ", ".join(have + [n for n in need if n and n.lower() not in low])
+    if "title" in r["missing"] and (r["title"] or "").strip():
+        sug["title"] = f"{r['title']} - U"
+
+
+def _optional(kind, is_media, used_row) -> list[str]:
+    if kind == "variants":
+        return ["image"]
+    if not is_media:
+        return ["image", "weight", "upc"]
+    return ["image", "cost"] if used_row else ["image", "genres"]
+
+
+def _enrich(conn, kind, r, flags, fields, use, staged, cache):
+    r["missing"] = [f for f in flags if r.pop(f"f_{f}")]
+    ptype, pptype, u, pcat = r.pop("ptype"), r.pop("pptype"), r.pop("u"), r.pop("pcat", None)
+    tags = r.pop("ptags", None)
+    products = kind == "products"
+    cat = _category(r, ptype, pptype, pcat) if products else None
+    r["current"] = {"type": ptype, "product_type": pptype, "category": pcat or ""} if products else {}
+    keep = set(fields or use)
+    if "mismatch" in keep:
+        keep |= {"type", "product_type", "category"} & set(r.get("_bad", []))
+    r.pop("_bad", None)
+    r["missing"] = [f for f in r["missing"] if f in keep]
+    w = _wm(conn, u) if u else None
+    if w is None and not products:
+        w = _local_match(r, ptype, pptype, cache)
+    sug = {k: v for k, v in (_sug(kind, w) if w else {}).items() if k in r["missing"]}
+    if cat:
+        fb = {"type": cat["name"], "product_type": cat["product_type"], "category": cat["category"]}
+        sug = {**{k: v for k, v in fb.items() if k in r["missing"]}, **sug}
+    if products:
+        _product_sug(r, sug, tags, cat, ptype)
+    r["suggest"] = sug
+    r["optional"] = _optional(kind, r.pop("is_media"), r.pop("is_used_row"))
+    r["staged"] = staged.get(r["id"], {})
+
+
+def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
+                 per_page: int = 50, groups: list[str] | None = None) -> dict:
+    conn = get_conn()
+    media, used = media_sql("p."), used_sql("p.")
+    flags = FIELDS[kind]
+    if kind == "products":
+        flags = _product_flags(flags, media, used, fields)
+    use = [f for f in fields if f in flags] or [f for f in flags if f not in OPTIONAL[kind]]
+    sel = ", ".join(f"({flags[f]}) AS f_{f}" for f in flags)
+    sel += f", {media} AS is_media, {used} AS is_used_row"
+    where, params = _where(kind, flags, use, media, used, groups or [], q)
+    frm, cols, order = _source(kind)
     total = conn.execute(f"SELECT COUNT(*) {frm} WHERE {where}", params).fetchone()[0]
     items = rows(conn.execute(
         f"SELECT {cols}, {sel} {frm} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
         [*params, per_page, (max(page, 1) - 1) * per_page]).fetchall())
-    staged: dict = {}
-    for r in conn.execute("SELECT id, field, value FROM missing_queue WHERE kind=?", (kind,)):
-        staged.setdefault(r["id"], {})[r["field"]] = r["value"]
-    idx = None
+    staged, cache = _staged(conn, kind), {}
     for r in items:
-        r["missing"] = [f for f in flags if r.pop(f"f_{f}")]
-        ptype, pptype, u, pcat = r.pop("ptype"), r.pop("pptype"), r.pop("u"), r.pop("pcat", None)
-        tags = r.pop("ptags", None)
-        tags = r.pop("ptags", None)
-        r["current"] = {"type": ptype, "product_type": pptype,
-                        "category": (pcat or "")} if kind == "products" else {}
-        c = None
-        if kind == "products":
-            c = next((x for n in (ptype, pptype, pcat) if n and (x := config.category(n))), None)
-            if "mismatch" in r["missing"]:
-                r["missing"].remove("mismatch")
-                cur = {"type": ptype, "product_type": pptype, "category": pcat}
-                exp = {"type": c["name"], "product_type": c["product_type"],
-                       "category": c["category"].split(" > ")[-1]} if c else {}
-                bad = [k for k, v in cur.items() if v and v != exp.get(k)] or [k for k, v in cur.items() if v]
-                r["missing"] += [k for k in bad if k not in r["missing"]]
-                r["_bad"] = bad
-        keep = set(fields or use)
-        if "mismatch" in keep:
-            keep |= {"type", "product_type", "category"} & set(r.get("_bad", []))
-        r["missing"] = [f for f in r["missing"] if f in keep]
-        r.pop("_bad", None)
-        w = _wm(conn, u) if u else None
-        if w is None and kind == "variants":
-            from app.db.webami_products import _index, suggest_local
-            idx = idx or _index()
-            c = suggest_local({"title": r["title"], "vendor": r["vendor"] or "", "type": ptype,
-                               "product_type": pptype, "variant_title": r["variant_title"]}, idx)
-            w = c[0] if c else None
-        sug = {k: v for k, v in (_sug(kind, w) if w else {}).items() if k in r["missing"]}
-        if c:
-            fb = {"type": c["name"], "product_type": c["product_type"], "category": c["category"]}
-            sug = {**{k: v for k, v in fb.items() if k in r["missing"]}, **sug}
-        if kind == "products" and "tags" in r["missing"]:
-            have = [x.strip() for x in (tags or "").split(",") if x.strip()]
-            need = ["Used" if is_used(r["title"], tags) else "New", c["name"] if c else ptype]
-            low = [h.lower() for h in have]
-            sug["tags"] = ", ".join(have + [n for n in need if n and n.lower() not in low])
-        if kind == "products" and "title" in r["missing"] and (r["title"] or "").strip():
-            sug["title"] = f"{r['title']} - U"
-        r["suggest"] = sug
-        is_media, used_row = r.pop("is_media"), r.pop("is_used_row")
-        if kind == "variants":
-            opt = {"image"}
-        elif not is_media:
-            opt = {"image", "weight", "upc"}
-        elif used_row:
-            opt = {"image", "cost"}
-        else:
-            opt = {"image", "genres"}
-        r["optional"] = list(opt)
-        r["staged"] = staged.get(r["id"], {})
+        _enrich(conn, kind, r, flags, fields, use, staged, cache)
     return {"items": items, "total": total}
 
 

@@ -4,10 +4,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app import config, db, rules, shopify, webami
+from app import config, db, rules
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
 from app.db.webami_products import match_score
+from app.routes.common import shopify, webami
 from app.routes.sync_api import sync_after_push
 from app.webami.webami_helper import WEBAMI_FMT, norm, to_lbs
 
@@ -258,8 +259,63 @@ def delete_variant(product_id: str, variant_id: str, creds: dict = Depends(get_c
     return {"ok": True}
 
 
+def _search_results(client, p, v, fmt, seen):
+    kw = " ".join(sorted(db.variant_kws(p["variant_title"]))) if v else ""
+    upcs = list(dict.fromkeys(u for u in [(v or {}).get("upc"), p.get("upc"),
+                *(x.get("upc") for x in p["variants"])] if u))
+    results = [{"upc": u, "title": "", "artist": "", "format": ""} for u in upcs if u not in seen]
+    results += client.search_site(p["title"], p["vendor"] or "", fmt, kw) if kw else []
+    got = {x["upc"] for x in results}
+    results += [x for x in client.search_site(p["title"], p["vendor"] or "", fmt)
+                if x["upc"] not in got]
+    return results, set(upcs)
+
+
+def _verify(client, p, r, direct):
+    try:
+        page = client.fetch_product(f"/{r['upc']}")
+    except Exception:
+        return None
+    if not page.get("title"):
+        return None
+    artist = page.get("artist") or r["artist"]
+    extra = []
+    if r["upc"] not in direct:
+        if not db.good_match(p["title"], p["vendor"], page["title"], artist):
+            return None
+        missing, extra = db.kw_eval(p, {"title": page["title"], "features": page.get("features"),
+                                        "description": page.get("description")})
+        if missing:
+            return None
+    sc, hit = match_score(p, {"upc": r["upc"], "title": page["title"]})
+    canon = db.canon(artist)
+    return {"id": None, "score": sc, "upc_match": hit, "title": page["title"], "artist": artist,
+            "features": page.get("features"), "description": page.get("description"),
+            "release_date": page.get("release_date"), "image_url": page.get("image_url"),
+            "genres": page.get("genres"), "weight": page.get("weight"),
+            "weight_unit": page.get("weight_unit"),
+            "product_type": page.get("product_type") or r["format"],
+            "upc": r["upc"], "price": page.get("price"), "canon_artist": canon,
+            "tier": 2, "source": "search (page verified)", "kw_extra": extra,
+            "artist_match": norm(canon) == norm(db.canon(p["vendor"]))}
+
+
+def _search_webami(client, p, v, seen):
+    stype = p.get("type") or p.get("product_type") or ""
+    results, direct = _search_results(client, p, v, WEBAMI_FMT.get(stype, ""), seen)
+    found = []
+    for r in results[:8]:
+        if r["upc"] in seen or not db.format_ok(stype, r["format"]):
+            continue
+        c = _verify(client, p, r, direct)
+        if c:
+            found.append(c)
+    return found
+
+
 @router.get("/{product_id}/webami-suggestions")
-def webami_suggestions(product_id: str, search: bool = False, variant_id: str | None = None, upc: str | None = None, creds: dict = Depends(get_creds)):
+def webami_suggestions(product_id: str, search: bool = False, variant_id: str | None = None,
+                       upc: str | None = None, creds: dict = Depends(get_creds)):
     p = db.get_product_detail(product_id)
     if not p:
         raise HTTPException(404, "Product not found")
@@ -273,63 +329,12 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
         v = {**(v or {}), "upc": upc}
     cands = db.suggest_local(p)
     if search or upc or not any(c["tier"] == 1 for c in cands):
-        stype = p.get("type") or p.get("product_type") or ""
-        fmt = WEBAMI_FMT.get(stype, "")
         try:
-            client = webami(creds)
-            seen = {c["upc"] for c in cands}
-            found = []
-            kw = " ".join(sorted(db.variant_kws(p["variant_title"]))) if v else ""
-            upcs = list(dict.fromkeys(u for u in [(v or {}).get("upc"), p.get("upc"),
-                        *(x.get("upc") for x in p["variants"])] if u))
-            direct = set(upcs)
-            results = [{"upc": u, "title": "", "artist": "", "format": ""}
-                       for u in upcs if u not in seen]
-            results += client.search_site(p["title"], p["vendor"] or "", fmt, kw) if kw else []
-            got = {x["upc"] for x in results}
-            results += [x for x in client.search_site(p["title"], p["vendor"] or "", fmt)
-                        if x["upc"] not in got]
-            for r in results[:8]:
-                if r["upc"] in seen or not db.format_ok(stype, r["format"]):
-                    continue
-                try:
-                    page = client.fetch_product(f"/{r['upc']}")
-                except Exception:
-                    continue
-                if not page.get("title"):
-                    continue
-                extra = []
-                if r["upc"] not in direct:
-                    if not db.good_match(p["title"], p["vendor"],
-                            page["title"], page.get("artist") or r["artist"]):
-                        continue
-                    missing, extra = db.kw_eval(p, {"title": page["title"], "features": page.get("features"),
-                                                    "description": page.get("description")})
-                    if missing:
-                        continue
-                sc, hit = match_score(p, {"upc": r["upc"], "title": page["title"]})
-                found.append({"id": None, "score": sc, "upc_match": hit, "title": page["title"],
-                              "artist": page.get("artist") or r["artist"],
-                              "features": page.get("features"),
-                              "description": page.get("description"),
-                              "release_date": page.get("release_date"),
-                              "image_url": page.get("image_url"),
-                              "genres": page.get("genres"),
-                              "weight": page.get("weight"),
-                              "weight_unit": page.get("weight_unit"),
-                              "product_type": page.get("product_type") or r["format"],
-                              "upc": r["upc"], "price": page.get("price"),
-                              "canon_artist": db.canon(page.get("artist") or r["artist"]),
-                              "tier": 2, "source": "search (page verified)",
-                              "kw_extra": extra,
-                              "artist_match": norm(db.canon(page.get("artist") or r["artist"]))
-                                              == norm(db.canon(p["vendor"]))})
-            cands += found
+            cands += _search_webami(webami(creds), p, v, {c["upc"] for c in cands})
         except Exception as e:
             raise HTTPException(502, str(e))
     db.decorate_candidates(variant_id, cands)
     cands.sort(key=lambda c: (-c["score"], c["tier"]))
-    p["siblings"] = [x for x in p["variants"] if x["variant_id"] != variant_id]
     for c in cands:
         c["suggested"] = db.suggest_parts(c)
         c["defaults"] = _defaults(config.type_for_format(c.get("product_type")) or "")

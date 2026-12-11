@@ -2,6 +2,7 @@ import { API } from '../api.js';
 import { createMultiSelect } from '../components/multiselect.js';
 import { Toast } from '../components/toast.js';
 import { Fmt, buildPager, debounce, esc, mixin, statusBadge, thumb, truncCell } from '../util.js';
+import { ProductConflict } from './products_conflict.js';
 import { ProductDetail } from './products_detail.js';
 import { EditProduct } from './products_edit.js';
 import { NewProduct } from './products_new.js';
@@ -311,4 +312,4 @@ export class ProductsPage {
   }
 }
 
-mixin(ProductsPage, NewProduct, EditProduct, ProductDetail);
+mixin(ProductsPage, NewProduct, EditProduct, ProductDetail, ProductConflict);

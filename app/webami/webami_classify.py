@@ -1,6 +1,7 @@
 """Keyword matching and edition/color/attribute suggestions from WebAMI product data.
 Pure functions; imports only the helper."""
 import re
+from types import SimpleNamespace
 
 from app.webami.webami_helper import (
     _ATTR_SET, _ATTRS, _COLOR_ONLY, _COLOR_WORDS, _ED_SET, _EDITIONS, _FEAT, _IGNORE_KW, norm, with_inch)
@@ -151,123 +152,131 @@ def _join(cols: list[str], hint: str = ""):
     return res or None
 
 
-def suggest_parts(w: dict) -> dict:
-    """Suggested product title, edition, color, attributes from a WebAMI product."""
-    cl = lambda s: _HALF.sub(r"Half \1 & Half \2", _EXP.sub(" ", _XP.sub(" ", _D2C.sub(" ", s or ""))))
-    t, d, ft = cl(w.get("title")), cl(w.get("description")), cl(w.get("features"))
-    hint = ""
+def _clean(s):
+    return _HALF.sub(r"Half \1 & Half \2", _EXP.sub(" ", _XP.sub(" ", _D2C.sub(" ", s or ""))))
+
+
+def _state(w):
+    t = _clean(w.get("title"))
     parts = re.split(r"\s+-\s+", re.sub(r"[\[\(][^\]\)]*[\]\)]", " ", t), maxsplit=1)
-    base = re.sub(r"\s+", " ", parts[0]).strip()
     tail = parts[1].strip() if len(parts) > 1 else ""
     if re.fullmatch(r"(?i)various(\s+artists?)?|v/?a\.?", tail):
         tail = ""
-    ed: list[str] = []
-    unk: list[str] = []
-    keeps: list[str] = []
-    at: list[str] = []
-    cols: list[str] = []
-    st = {"imp": False, "cc": None, "col": False, "cv": False, "pic": False, "wt": None,
-          "anniv": None, "gen": None, "inch": None, "lps": None}
+    return SimpleNamespace(
+        w=w, t=t, d=_clean(w.get("description")), ft=_clean(w.get("features")),
+        base=re.sub(r"\s+", " ", parts[0]).strip(), tail=tail, hint="", tc=None, cn=[],
+        ed=[], unk=[], keeps=[], at=[], cols=[],
+        st={"imp": False, "cc": None, "col": False, "cv": False, "pic": False, "wt": None,
+            "anniv": None, "gen": None, "inch": None, "lps": None})
 
-    def addat(x):
-        sg = lambda s: re.sub(r"s$", "", norm(s))
-        if not x:
-            return
-        gf = lambda s: sg(s) in ("gatefold", "gatefold lp jacket")
-        if gf(x):
-            i = next((k for k, y in enumerate(at) if gf(y)), None)
-            if i is None:
-                at.append(x)
-            elif sg(x) == "gatefold lp jacket":
-                at[i] = x
-            return
-        if sg(x) not in {sg(y) for y in at}:
+
+def _addat(S, x):
+    at = S.at
+    sg = lambda s: re.sub(r"s$", "", norm(s))
+    if not x:
+        return
+    gf = lambda s: sg(s) in ("gatefold", "gatefold lp jacket")
+    if gf(x):
+        i = next((k for k, y in enumerate(at) if gf(y)), None)
+        if i is None:
             at.append(x)
+        elif sg(x) == "gatefold lp jacket":
+            at[i] = x
+        return
+    if sg(x) not in {sg(y) for y in at}:
+        at.append(x)
 
-    def setann(m):
-        if not st["anniv"]:
-            st["anniv"] = (re.sub(r"(?i)year", "Year", m.group(1)) + " Anniversary"
-                           + (" Edition" if m.group(2) else ""))
 
-    def take(f, raw=False):
-        f = f.strip()
+def _setann(S, m):
+    st = S.st
+    if not st["anniv"]:
+        st["anniv"] = (re.sub(r"(?i)year", "Year", m.group(1)) + " Anniversary"
+                        + (" Edition" if m.group(2) else ""))
+
+
+def _take(S, f, raw=False):
+    st, ed, at, cols, unk = S.st, S.ed, S.at, S.cols, S.unk
+    f = f.strip()
+    n = norm(f)
+    if not n or re.search(r"explicit|parental|oversize|recyclable|^content$|^cover$", f, re.I):
+        return
+    if n in ("colored vinyl", "coloured vinyl"):
+        st["col"] = True
+        st["cv"] = True
+        return
+    if re.search(r"picture disc|zoetrope", f, re.I):
+        st["pic"] = True
+        return
+    if re.fullmatch(r"\d+\s*rpm", f, re.I):
+        return
+    m = re.match(r'(?i)^(?<!bonus )(\d+)\s*(?:"|”|-?\s*inch|in)\s*(?:vinyl|single|ep)?$', f)
+    if m and not re.search(r"(?i)bonus", f):
+        st["inch"] = f"{m.group(1)}-inch"
+        return
+    m = re.fullmatch(r"(\d+)\s*x?\s*lps?", f, re.I)
+    if m:
+        st["lps"] = int(m.group(1))
+        return
+    if re.fullmatch(r"(?i)various(\s+artists?)?|v/?a\.?", f):
+        return
+    m = re.fullmatch(r"(?i)(\d+)\s*x?\s*lp'?s?", f)
+    if m:
+        st["lps"] = int(m.group(1))
+        return
+    if re.search(r"(?i)\b(poster|booklet|sticker|lithograph|insert|calendar|photo\s*card)s?\b", f):
+        _addat(S, _cap(f))
+        return
+    if re.search(r"(?i)\bimport\b", f) and len(f.split()) <= 4:
+        st["imp"] = True
+        cc = re.sub(r"\s+", " ", re.sub(r"(?i)\bimport\b|[()\-:]", " ", f)).strip()
+        if cc:
+            st["cc"] = _COUNTRY.get(norm(cc), cc)
+        return
+    if re.search(r"\d+\s*lp\s*\+\s*7\b", f, re.I):
+        _addat(S, "Bonus 7-inch Vinyl")
+        return
+    m = re.match(r"(\d{3})[\s-]?(?:g|gm|grams?)\b\s*", f, re.I)
+    if m:
+        st["wt"] = st["wt"] or f"{m.group(1)}g"
+        f = f[m.end():].strip()
         n = norm(f)
-        if not n or re.search(r"explicit|parental|oversize|recyclable|^content$|^cover$", f, re.I):
+        if not n:
             return
-        if n in ("colored vinyl", "coloured vinyl"):
-            st["col"] = True
-            st["cv"] = True
-            return
-        if re.search(r"picture disc|zoetrope", f, re.I):
-            st["pic"] = True
-            return
-        if re.fullmatch(r"\d+\s*rpm", f, re.I):
-            return
-        m = re.match(r'(?i)^(?<!bonus )(\d+)\s*(?:"|”|-?\s*inch|in)\s*(?:vinyl|single|ep)?$', f)
-        if m and not re.search(r"(?i)bonus", f):
-            st["inch"] = f"{m.group(1)}-inch"
-            return
-        m = re.fullmatch(r"(\d+)\s*x?\s*lps?", f, re.I)
-        if m:
-            st["lps"] = int(m.group(1))
-            return
-        if re.fullmatch(r"(?i)various(\s+artists?)?|v/?a\.?", f):
-            return
-        m = re.fullmatch(r"(?i)(\d+)\s*x?\s*lp'?s?", f)
-        if m:
-            st["lps"] = int(m.group(1))
-            return
-        if re.search(r"(?i)\b(poster|booklet|sticker|lithograph|insert|calendar|photo\s*card)s?\b", f):
-            addat(_cap(f))
-            return
-        if re.search(r"(?i)\bimport\b", f) and len(f.split()) <= 4:
-            st["imp"] = True
-            cc = re.sub(r"\s+", " ", re.sub(r"(?i)\bimport\b|[()\-:]", " ", f)).strip()
-            if cc:
-                st["cc"] = _COUNTRY.get(norm(cc), cc)
-            return
-        if re.search(r"\d+\s*lp\s*\+\s*7\b", f, re.I):
-            addat("Bonus 7-inch Vinyl")
-            return
-        m = re.match(r"(\d{3})[\s-]?(?:g|gm|grams?)\b\s*", f, re.I)
-        if m:
-            st["wt"] = st["wt"] or f"{m.group(1)}g"
-            f = f[m.end():].strip()
-            n = norm(f)
-            if not n:
-                return
-        if re.match(r"(with\s+)?bonus\s+7", f, re.I):
-            addat("Bonus 7-inch Vinyl")
-            return
-        if n == "bonus lp":
-            return
-        f = _ALIAS.get(n, f)
-        n = norm(f)
-        m = _ORD.search(f)
-        if m:
-            setann(m)
-            return
-        if n in ("anniversary", "anniversary edition"):
-            st["gen"] = f
-            return
-        if n in ("ep", "extended play"):
-            addat("Extended Play")
-            return
-        if n in _ED_SET or n.endswith("exclusive"):
-            ed.append(f)
-            return
-        if n in _ATTR_SET or n == "boxed set":
-            addat(f)
-            return
-        if _COLOR_ONLY.match(f):
-            cols.append(f)
-            return
-        unk.append((f, raw))
+    if re.match(r"(with\s+)?bonus\s+7", f, re.I):
+        _addat(S, "Bonus 7-inch Vinyl")
+        return
+    if n == "bonus lp":
+        return
+    f = _ALIAS.get(n, f)
+    n = norm(f)
+    m = _ORD.search(f)
+    if m:
+        _setann(S, m)
+        return
+    if n in ("anniversary", "anniversary edition"):
+        st["gen"] = f
+        return
+    if n in ("ep", "extended play"):
+        _addat(S, "Extended Play")
+        return
+    if n in _ED_SET or n.endswith("exclusive"):
+        ed.append(f)
+        return
+    if n in _ATTR_SET or n == "boxed set":
+        _addat(S, f)
+        return
+    if _COLOR_ONLY.match(f):
+        cols.append(f)
+        return
+    unk.append((f, raw))
 
-    # 1. title: brackets, " - tail", inline color before "Vinyl"
+
+def _parse_title(S):
+    t, base, tail, hint = S.t, S.base, S.tail, S.hint
+    ed, keeps, st = S.ed, S.keeps, S.st
     if re.search(r"(?i)\s+(?:ep|extended play)$", base):
         base = re.sub(r"(?i)\s+(?:ep|extended play)$", "", base)
-        addat("Extended Play")
+        _addat(S, "Extended Play")
     for b in re.findall(r"[\[\(]([^\]\)]+)[\]\)]", t):
         if _KEEP.match(b.strip()):
             keeps.append(f"({b.strip()})")
@@ -288,19 +297,19 @@ def suggest_parts(w: dict) -> dict:
                 hint += " " + m.group(1)
             st["inch"] = f"{m.group(2)}-inch"
             if re.search(r"(?i)\bep\b", b):
-                addat("Extended Play")
+                _addat(S, "Extended Play")
             continue
         b2 = re.sub(r"(?i)\b(vinyl|lp)\b", "", b).strip()
         if b2 != b.strip():
             if b2 and all(x.lower() in _CV for x in re.split(r"[\s+/]+", b2) if x):
                 hint += " " + b2
             continue
-        take(b, True)
+        _take(S, b, True)
     tc = None
     if tail:
         tw = re.sub(r"(?i)\b(colored|coloured|vinyl|lp)\b", " ", tail).split()
         if norm(tail) in _ED_SET or norm(tail) in _ATTR_SET or _ORD.search(tail):
-            take(tail)
+            _take(S, tail)
         elif not tw:
             st["col"] = True
             st["cv"] = st["cv"] or bool(re.search(r"(?i)colou?red", tail))
@@ -317,13 +326,16 @@ def suggest_parts(w: dict) -> dict:
         base = " ".join(ws[:-k] if k else ws)
     if keeps:
         base = f"{base} {' '.join(keeps)}"
+    S.base, S.hint, S.tc = base, hint, tc
 
-    # 2. features field
+
+def _parse_features(S):
+    d, ft, st, ed, cols, unk = S.d, S.ft, S.st, S.ed, S.cols, S.unk
     for c in re.split(r"[;,/]", re.sub(r"^\(|\)$", "", ft.strip())):
-        take(c)
+        _take(S, c)
     for c in dict.fromkeys(_FEAT.findall(d)):
         if not _COLOR_ONLY.match(c) and not re.match(r"\d{3}[\s-]?g", c, re.I):
-            take(c)
+            _take(S, c)
     cn = []
     for x, raw in unk:
         if (cols or st["col"]) and norm(x) != "vinyl" and len(x.split()) <= 3 and not re.search(
@@ -334,16 +346,19 @@ def suggest_parts(w: dict) -> dict:
 
     for i, x in enumerate(ed):
         for a in _A_RE.findall(x):
-            addat(a)
+            _addat(S, a)
         ed[i] = _tidy(_A_RE.sub(" ", x))
     cols += [x for x in ed if x and _COLOR_ONLY.match(x)]
     ed[:] = [x for x in ed if x and not _COLOR_ONLY.match(x)]
+    S.cn = cn
 
-    # 3. description: editions and colors only (plus a few attribute patterns below)
+
+def _parse_description(S):
+    d, st, ed, cols, base = S.d, S.st, S.ed, S.cols, S.base
     if not st["anniv"]:
         m = _ORD.search(d)
         if m:
-            setann(m)
+            _setann(S, m)
     if st["gen"] and not st["anniv"]:
         ed.insert(0, st["gen"])
     if re.match(r"\s*limited\b", d, re.I):
@@ -351,8 +366,12 @@ def suggest_parts(w: dict) -> dict:
     for c in cols:
         if st["col"] and c.lower() != "black" and base.lower().endswith(" " + c.lower()):
             base = base[: -len(c)].strip()
+    S.base = base
 
-    # color
+
+def _color(S):
+    t, ft, d, tc, hint, cn = S.t, S.ft, S.d, S.tc, S.hint, S.cn
+    st, ed, cols = S.st, S.ed, S.cols
     zoe = re.search(r"zoetrope", f"{t} {ft} {d}", re.I)
     if zoe or re.search(r"picture\s+disc", f"{t} {ft}", re.I):
         st["pic"] = True
@@ -385,7 +404,7 @@ def suggest_parts(w: dict) -> dict:
     if c:
         ed += _E_RE.findall(c)
         for a in _A_RE.findall(c):
-            addat(a)
+            _addat(S, a)
         if re.search(r"(?i)\blimited\b", c):
             ed.append("Limited Edition")
         m = re.search(r"(?i)\b(\d{3})[\s-]?(?:g|gm|grams?)\b", c)
@@ -406,8 +425,11 @@ def suggest_parts(w: dict) -> dict:
         color = _cap(c) + (" Bio-Vinyl" if bio and use_d else " Vinyl")
     else:
         color = "Colored Vinyl" if st["cv"] else "None"
+    return color, c
 
-    # edition
+
+def _edition(S, c):
+    st, ed = S.st, S.ed
     ann = st["anniv"]
     seen: set[str] = set()
     if c:
@@ -436,13 +458,16 @@ def suggest_parts(w: dict) -> dict:
         head[0] = "Limited " + head[0] + (
             "" if re.search(r"(?i)\b(edition|series|version|exclusive)$", head[0]) else " Edition")
     edition = " - ".join(head + ex) or "Standard"
+    return edition
 
-    # attributes
+
+def _attributes(S):
+    w, d, st, at, base = S.w, S.d, S.st, S.at, S.base
     m = re.search(r"\b(\d{3})[\s-]?(?:g|gm|grams?)\b", d, re.I)
     vin = (w.get("product_type") or "").lower() not in ("cd", "cassette")
     wt = (st["wt"] or (f"{m.group(1)}g" if m else None)) if vin else None
     m = re.search(r"\b(\d)\s*-?\s*x?\s*lp\b|\b(double|triple)\b(?:\s+\w+){0,3}?\s+(?:vinyl|lp)\b",
-                  d, re.I)
+                d, re.I)
     n = 0
     if m and vin:
         n = int(m.group(1)) if m.group(1) else {"double": 2, "triple": 3}[m.group(2).lower()]
@@ -463,12 +488,25 @@ def suggest_parts(w: dict) -> dict:
     art = (w.get("artist") or "").strip()
     if art and _GENERIC.match(base.strip()) and norm(art) not in norm(base):
         base = f"{base} - {art}"
+    S.base = base
+    return attrs
 
+
+def suggest_parts(w: dict) -> dict:
+    """Suggested product title, edition, color, attributes from a WebAMI product."""
+    S = _state(w)
+    _parse_title(S)
+    _parse_features(S)
+    _parse_description(S)
+    color, c = _color(S)
+    edition = _edition(S, c)
+    attrs = _attributes(S)
     color = with_inch(w.get("product_type"), color)
-    if st["inch"] and not color.lower().startswith(st["inch"]):
+    inch = S.st["inch"]
+    if inch and not color.lower().startswith(inch):
         col = "" if color == "None" else color
-        color = f"{st['inch']}, {col}" if col else st["inch"]
-    return {"title": base, "edition": edition, "color": color,
+        color = f"{inch}, {col}" if col else inch
+    return {"title": S.base, "edition": edition, "color": color,
             "attributes": ", ".join(attrs) or "None"}
 
 

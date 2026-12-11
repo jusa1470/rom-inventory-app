@@ -3,6 +3,7 @@ import { Dialog } from '../components/dialog.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
 import { Fmt, WEBAMI_URL, buildPager, debounce, esc, truncCell } from '../util.js';
+import { orderView } from './orders_view.js';
 import { ReviewPage } from './review_page.js';
 
 export class OrdersPage {
@@ -192,7 +193,15 @@ export class OrdersPage {
       </div>`;
       this.c.scrollTop = top;
       this.c.querySelector('.table-wrap').scrollTop = tableTop;
-      this.c.querySelector('#o-back').addEventListener('click', () => this._showList());
+      
+    this.c.innerHTML = orderView(o, this.item, d);
+    this.c.scrollTop = top;
+    this.c.querySelector('.table-wrap').scrollTop = tableTop;
+    this._bindOrder(guid, d);
+  }
+
+  _bindOrder(guid, d) {
+    this.c.querySelector('#o-back').addEventListener('click', () => this._showList());
     this.c.querySelectorAll('button[data-pid]').forEach(b =>
       b.addEventListener('click', () => this._openProduct(b.dataset.pid)));
     this.c.querySelectorAll('[data-recv]').forEach(i => i.addEventListener('input', () => {
@@ -242,6 +251,7 @@ export class OrdersPage {
       this.c.querySelectorAll('[data-recv]').forEach(i => { i.value = ''; });
     });
   }
+  
 
   async _openProduct(id) {
     let p;

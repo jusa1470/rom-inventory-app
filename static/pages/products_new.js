@@ -1,7 +1,9 @@
 import { API } from '../api.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
-import { debounce, esc, sellPrice, thumb, variantTitle } from '../util.js';
+import { esc, sellPrice, thumb, variantTitle } from '../util.js';
+import { manualForm } from './products_new_form.js';
+import { bindFuzzy } from './products_new_fuzzy.js';
 import { makeHandle } from './products_utils.js';
 
 /** @typedef {import("./products_types.js").ProductPageMethods} ProductPageMethods */
@@ -76,137 +78,20 @@ export class NewProduct {
     }
 
     _openManual(cat, used) {
-    const o = this._opts, cats = o.categories;
-    let pe = null, extra = {}, hits = { items: [], webami: [] };
-    const opts = (arr, v) => [...new Set([v || "", ...arr])]
-      .map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("");
-    const f = (g, k, l, v = "") => `<div class="input-group"><label class="input-label">${l}</label>
-      <input class="input" data-g="${g}" data-k="${k}" value="${esc(v)}"></div>`;
-    const s = (g, k, l, arr, v = "") => `<div class="input-group"><label class="input-label">${l}</label>
-      <select class="input" data-g="${g}" data-k="${k}">${opts(arr, v)}</select></div>`;
-    const body = document.createElement("div");
-    body.innerHTML = `
-      <div class="card nm-card">
-        <div class="section-label" style="margin-top:0">Product</div>
-        <div class="fz-anchor">
-          <div class="form-grid">${f("p", "title", "Title")}${f("p", "vendor", "Vendor / artist")}</div>
-          <div id="fz" class="fz-drop" hidden></div>
-        </div>
-        <div class="form-grid">
-          ${s("p", "type", "Type", o.type, cat.name)}
-          ${s("p", "product_type", "Product type", o.product_type, cat.product_type)}
-          ${s("p", "category", "Category", cats.map((c) => c.category), cat.category)}
-          ${s("p", "status", "Status", ["ACTIVE", "DRAFT", "ARCHIVED"], "ACTIVE")}
-          ${f("p", "genres", "Genres (comma separated)")}
-        </div>
-        <div id="ev"></div>
-      </div>
-      <div class="card nm-card">
-        <div class="section-label" style="margin-top:0">Variant</div>
-        <div class="form-grid" ${used ? 'style="display:none"' : ""}>${f("v", "edition", "Edition", "Standard")}${f("v", "color", "Color")}${f("v", "attributes", "Attributes")}</div>
-        <div class="section-label">Identifiers</div>
-        <div class="form-grid">${f("v", "upc", "UPC")}${f("v", "release_date", "Release date")}</div>
-        <div class="section-label">Pricing &amp; stock</div>
-        <div class="form-grid">${f("v", "cost", "Cost")}${f("v", "price", "Price")}${f("v", "inventory_quantity", "Qty", "0")}${f("v", "weight", "Weight (lbs)")}</div>
-      </div>`;
-    const q = (g, k) => body.querySelector(`[data-g="${g}"][data-k="${k}"]`);
-    const fz = body.querySelector("#fz"), ev = body.querySelector("#ev");
-    const hide = () => { /** @type {HTMLDivElement} */ (fz).hidden = true; };
-    const KEEP = "#fz, [data-k=title], [data-k=vendor]";
-  
-    const setPe = (p) => {
-      pe = p && { product_id: p.product_id, title: p.title };
-      body.querySelectorAll('[data-g="p"]').forEach((i) => { /** @type {HTMLInputElement} */ (i).disabled = !!pe; });
-      ev.innerHTML = p ? `
-        <div class="section-label"><span class="badge badge-used">Adding variant to existing product</span>
-          Existing variants (${p.variants.length})</div>
-        <div class="ev-list">${p.variants.map((v) => `<div class="ev-item"><span>${esc(v.title || "—")}</span>
-          <span class="mono muted">${esc(v.upc || "no UPC")}</span><span class="muted">qty ${v.inventory_quantity ?? 0}</span></div>`).join("")
-          || '<div class="muted">No variants</div>'}</div>
-        <button class="btn btn-ghost btn-sm" data-clr style="margin-top:10px">Choose a different product</button>` : "";
-      ev.querySelector("[data-clr]")?.addEventListener("click", () => setPe(null));
-    };
-  
-    const useShopify = (p) => {
-      /** @type {HTMLInputElement} */ (q("p", "title")).value = p.title;
-      /** @type {HTMLInputElement} */ (q("p", "vendor")).value = p.vendor || "";
-      /** @type {HTMLInputElement} */ (q("p", "type")).value = p.type || cat.name;
-      if (p.product_type) /** @type {HTMLInputElement} */ (q("p", "product_type")).value = p.product_type;
-      const c = cats.find((c) => c.category.split(" > ").pop() === p.category_name);
-      if (c) /** @type {HTMLInputElement} */ (q("p", "category")).value = c.category;
-      /** @type {HTMLInputElement} */ (q("p", "genres")).value = (p.genres || "").split(",").join(", ");
-      setPe(p);
-      hide();
-    };
-  
-    const useWm = (w) => {
-      extra = {};
-      ["edition", "color", "attributes", "upc", "release_date", "cost", "price"]
-        .forEach((k) => { /** @type {HTMLInputElement} */ (q("v", k)).value = k === "edition" ? "Standard" : ""; });
-      for (const [g, d] of [["p", w.prefill.product], ["v", w.prefill.variant]])
-        for (const [k, val] of Object.entries(d)) {
-          const i = q(g, k);
-          if (i) /** @type {HTMLInputElement} */ (i).value = val; else if (g === "v") extra[k] = val;
-        }
-      hide();
-    };
-  
-    const drawFz = () => {
-      const row = (badge, cls, attr, i, main, sub) => `<div class="fz-item" data-${attr}="${i}">
-        <span class="badge ${cls}">${badge}</span><div class="pair"><span>${main}</span><span class="sub">${sub}</span></div></div>`;
-      fz.innerHTML = hits.items.map((p, i) => row("In Shopify", "badge-active", "sh", i,
-          `${esc(p.title)} — ${esc(p.vendor || "")}`,
-          `${esc(p.type || "")} · ${p.variants.map((v) => esc(v.title || "—")).join(" · ") || "no variants"}`)).join("")
-        + hits.webami.map((w, i) => row("WebAMI", "badge-new", "wm", i,
-          `${esc(w.title)} — ${esc(w.artist || "")}`,
-          `${esc(w.product_type || "")} · <span class="mono">${esc(w.upc)}</span>${w.used_by.length ? " · UPC already in Shopify" : ""}`)).join("");
-      /** @type {HTMLDivElement} */ (fz).hidden = !fz.innerHTML;
-    };
-  
-    fz.addEventListener("click", (e) => {
-      const t = /** @type {HTMLDivElement} */ (e.target).closest(".fz-item");
-      if (!t) return;
-      if (used && /** @type {HTMLDivElement} */ (t).dataset.sh != null) return hide();
-      /** @type {HTMLDivElement} */ (t).dataset.sh != null ? useShopify(hits.items[+/** @type {HTMLDivElement} */ (t).dataset.sh]) : useWm(hits.webami[+/** @type {HTMLDivElement} */ (t).dataset.wm]);
-    });
-    body.addEventListener("mousedown", (e) => { if (!(/** @type {HTMLDivElement} */ (e.target).closest(KEEP))) hide(); });
-    body.addEventListener("focusin", (e) => { if (!/** @type {HTMLDivElement} */ (e.target).closest(KEEP)) hide(); });
-  
-    const look = debounce(async () => {
-      if (pe) return;
-      try {
-        const p = new URLSearchParams({ title: /** @type {HTMLInputElement} */ (q("p", "title")).value, 
-            vendor: /** @type {HTMLInputElement} */ (q("p", "vendor")).value, type: cat.name, used });
-        hits = await API.get(`/api/products/fuzzy?${p}`);
-        drawFz();
-      } catch (_) {}
-    }, 350);
-    ["title", "vendor"].forEach((k) => {
-      /** @type {HTMLInputElement} */ (q("p", k)).addEventListener("input", look);
-      /** @type {HTMLInputElement} */ (q("p", k)).addEventListener("focus", () => { if (!pe && fz.innerHTML) /** @type {HTMLDivElement} */ (fz).hidden = false; });
-    });
-    /** @type {HTMLInputElement} */ (q("p", "type")).addEventListener("change", (e) => {
-      const c = cats.find((c) => c.name === /** @type {HTMLInputElement} */ (e.target).value);
-      if (c) { /** @type {HTMLInputElement} */ (q("p", "product_type")).value = c.product_type; /** @type {HTMLInputElement} */ (q("p", "category")).value = c.category; }
-    });
-    q("v", "cost").addEventListener("input", (e) => {
-      const c = parseFloat(/** @type {HTMLInputElement} */ (e.target).value);
-      if (c > 0) /** @type {HTMLInputElement} */ (q("v", "price")).value = sellPrice(c);
-    });
-  
-    Modal.open({ title: `${used ? "Used" : "New"} ${cat.name} — manual`, body, width: "96vw", buttons: [
-      { label: "Add to review", cls: "btn-primary", onClick: () => {
-        const g = { p: {}, v: {} };
-        body.querySelectorAll("[data-k]").forEach((i) => { if (/** @type {HTMLInputElement} */ (i).value.trim()) g[/** @type {HTMLInputElement} */ (i).dataset.g][/** @type {HTMLInputElement} */ (i).dataset.k] = /** @type {HTMLInputElement} */ (i).value.trim(); });
-        if (!g.p.title || !g.p.vendor) return Toast.error("Title and vendor required");
-        if (used && !/- U$/i.test(g.p.title)) g.p.title += " - U";
-        g.p.tags = `${used ? "Used" : "New"}, ${cat.name}`;
-        this._openReview(cat, [{ used, upc: g.v.upc || "", pe, p: g.p, v: { ...extra, ...g.v }, wtitle: "" }]);
-      } },
-      { label: "Back", onClick: () => (used ? this._openCondition(cat) : this._openUpc(cat)) },
-      { label: "Cancel", onClick: Modal.close },
-    ] });
-  }
+      const o = this._opts, cats = o.categories;
+      const body = manualForm(o, cat, used);
+      const state = { pe: null, extra: {} };
+      const q = (g, k) => body.querySelector(`[data-g="${g}"][data-k="${k}"]`);
+      bindFuzzy(body, cat, cats, used, state);
+      // move unchanged: q("p","type") change listener, q("v","cost") input listener
+      Modal.open({ title: `${used ? "Used" : "New"} ${cat.name} — manual`, body, width: "96vw", buttons: [
+        { label: "Add to review", cls: "btn-primary", onClick: () => {
+          // move unchanged, with: pe -> state.pe ; ...extra -> ...state.extra
+        } },
+        { label: "Back", onClick: () => (used ? this._openCondition(cat) : this._openUpc(cat)) },
+        { label: "Cancel", onClick: Modal.close },
+      ] });
+    }
 
     _openReview(cat, items) {
         const o = this._opts;

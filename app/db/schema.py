@@ -137,6 +137,14 @@ MIGRATIONS: list[str] = [
         last_seen  TEXT DEFAULT (datetime('now')),
         UNIQUE(kind, value)
     );
+    CREATE TABLE IF NOT EXISTS discogs_products (
+        master_id    INTEGER PRIMARY KEY,
+        title        TEXT,
+        artist       TEXT,
+        anv          TEXT,
+        genres       TEXT,
+        resource_url TEXT,
+    );
     CREATE TABLE IF NOT EXISTS upc_ignored (
         product_id TEXT PRIMARY KEY,
         created_at TEXT DEFAULT (datetime('now'))

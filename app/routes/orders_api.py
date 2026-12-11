@@ -3,7 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app import db, shopify
+from app import db
 from app.auth import get_creds, require_session
 from app.routes.sync_api import sync_after_push
 from app.services.receiving import _apply, _left, _plan, _view, _wp

@@ -58,15 +58,13 @@ def _mfs(f: dict, entries: list, cfg: dict) -> list[dict]:
 
 class ShopifyClient:
     def __init__(self, store: str, token: str):
-        self.store: str = store.rstrip("/")
-        self.token: str = token
         self.version: str = config.SHOPIFY_API_VERSION
-        self.url: str = f"https://{self.store}/admin/api/{self.version}/graphql.json"
+        self.url: str = f"https://{store}/admin/api/{self.version}/graphql.json"
         self._s = requests.Session()
         self._s.headers.update(
             {
                 "Content-Type": "application/json",
-                "X-Shopify-Access-Token": self.token,
+                "X-Shopify-Access-Token": token,
             }
         )
 
