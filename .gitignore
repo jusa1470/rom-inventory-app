@@ -10,3 +10,5 @@ credentials.json
 vault.enc
 shopify_token.py
 *.log
+tmp.json
+discogs_masters.xml.gz

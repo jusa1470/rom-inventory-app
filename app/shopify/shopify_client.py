@@ -13,11 +13,13 @@ from app.shopify.queries import (
     M_INVENTORY_SET,
     M_MEDIA_CREATE,
     M_METAFIELDS_DELETE,
+    M_METAFIELDS_SET,
     M_OPTION_UPDATE,
     M_PRODUCT_CREATE,
     M_PRODUCT_DELETE,
     M_PRODUCT_UPDATE,
     M_PUBLISH,
+    M_STAGED_UPLOAD,
     M_UNPUBLISH,
     M_VARIANT_MEDIA,
     M_VARIANTS_CREATE,
@@ -240,6 +242,13 @@ class ShopifyClient:
                    for a, ns, key in BULK_PRODUCT_MF if a in clear]
             _check(self.gql(M_METAFIELDS_DELETE, {"metafields": ids}), "metafieldsDelete")
     
+    def set_product_genres(self, genres: dict[str, list[str]], cfg: dict) -> None:
+        items = [{"ownerId": f"gid://shopify/Product/{pid}",
+                  "namespace": cfg["shopify_genres_ns"], "key": cfg["shopify_genres_key"],
+                  "value": json.dumps(g)} for pid, g in genres.items()]
+        for i in range(0, len(items), 25):
+            _check(self.gql(M_METAFIELDS_SET, {"metafields": items[i:i + 25]}), "metafieldsSet")
+    
     def create_product(self, f: dict, cfg: dict) -> str:
         f = {k: v for k, v in f.items() if v not in ("", None, [])}
         inp: dict[str, Any] = self._product_input(f)
@@ -361,7 +370,32 @@ class ShopifyClient:
             }})
             _check(data, "inventorySetQuantities")
     
+    def _staged_url(self, url: str) -> str:
+        r = requests.get(url, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+        r.raise_for_status()
+        mime = r.headers.get("Content-Type", "image/jpeg").split(";")[0]
+        name = url.split("?")[0].rsplit("/", 1)[-1] or "image.jpg"
+        data = self.gql(M_STAGED_UPLOAD, {"input": [{
+            "resource": "IMAGE", "filename": name, "mimeType": mime,
+            "httpMethod": "POST", "fileSize": str(len(r.content))}]})
+        res = data.get("stagedUploadsCreate") or {}
+        if res.get("userErrors"):
+            raise RuntimeError(f"stagedUploadsCreate: {res['userErrors']}")
+        t = res["stagedTargets"][0]
+        up = requests.post(t["url"], data={p["name"]: p["value"] for p in t["parameters"]},
+                           files={"file": (name, r.content, mime)}, timeout=60)
+        up.raise_for_status()
+        return t["resourceUrl"]
+
     def upload_image(self, product_id: str, url: str, timeout: int = 60) -> str:
+        try:
+            src = self._staged_url(url)
+        except Exception:
+            logger.warning("Staged upload failed, using URL: %s", url, exc_info=True)
+            src = url
+        return self._upload_image(product_id, src, timeout)
+
+    def _upload_image(self, product_id: str, url: str, timeout: int = 60) -> str:
         res = self.gql(M_MEDIA_CREATE, {
             "productId": f"gid://shopify/Product/{product_id}",
             "media": [{"originalSource": url, "mediaContentType": "IMAGE"}]}

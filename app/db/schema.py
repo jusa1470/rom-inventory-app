@@ -143,7 +143,19 @@ MIGRATIONS: list[str] = [
         artist       TEXT,
         anv          TEXT,
         genres       TEXT,
-        resource_url TEXT,
+        resource_url TEXT
+    );
+    CREATE TABLE IF NOT EXISTS discogs_misses (
+        title_norm TEXT NOT NULL,
+        artist_norm TEXT NOT NULL,
+        checked_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (title_norm, artist_norm)
+    );
+    CREATE TABLE IF NOT EXISTS discogs_dump (
+        master_id   INTEGER NOT NULL,
+        title_norm  TEXT NOT NULL,
+        artist_norm TEXT NOT NULL,
+        genres      TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS upc_ignored (
         product_id TEXT PRIMARY KEY,

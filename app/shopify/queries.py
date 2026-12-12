@@ -210,3 +210,18 @@ mutation MediaCreate($productId: ID!, $media: [CreateMediaInput!]!) {
 Q_MEDIA_STATUS: str = """
 query($id: ID!) { node(id: $id) { ... on MediaImage { id status } } }
 """
+
+M_STAGED_UPLOAD: str = """
+mutation Staged($input: [StagedUploadInput!]!) {
+  stagedUploadsCreate(input: $input) {
+    stagedTargets { url resourceUrl parameters { name value } }
+    userErrors { field message }
+  }
+}
+"""
+
+M_METAFIELDS_SET: str = """
+mutation SetMf($metafields: [MetafieldsSetInput!]!) {
+  metafieldsSet(metafields: $metafields) { userErrors { field message } }
+}
+"""

@@ -68,7 +68,7 @@ _COUNTRY = {
     "india": "India", "south africa": "South Africa", "jamaica": "Jamaica",
 }
 _ALIAS = {"iex": "Indie Exclusive", "ie": "Indie Exclusive"}
-_SKIP_BR = re.compile(r"explicit|soundtrack|\bost\b|\bvol\b|\bpart\b|\bfeat|^\s*rsd\s*$|colou?r[- ]in[- ]colou?r", re.I)
+_SKIP_BR = re.compile(r"explicit|soundtrack|\bost\b|\bvol\b|\bpart\b|\bfeat|^\s*rsd\s*$|colou?r[- ]in[- ]colou?r|\b(?:songs|music|selections) from\b|\btv series\b", re.I)
 _KEEP = re.compile(r"original\s+(?:\w+\s+){0,3}?(?:score|soundtrack|cast recording)|live\b(?!\s+edition)", re.I)
 _HALF = re.compile(r"half\s+(\w+)\s*/\s*half\s+(\w+)", re.I)
 _XP = re.compile(r"explicit\s+(?:content|cover|lyrics|version|artwork)"
@@ -86,6 +86,10 @@ def _cap(s: str) -> str:
     s = re.sub(r"(^|[\s\-])([A-Za-z])([A-Za-z]*)",
                lambda m: m.group(1) + m.group(2).upper() + m.group(3).lower(), s)
     return re.sub(r"(?i)\becorecord\b", "EcoRecord", s)
+
+
+def _up(s: str) -> str:
+    return re.sub(r"(^|\s)([a-z])", lambda m: m.group(1) + m.group(2).upper(), s or "")
 
 
 def _suffix(words: list[str]) -> list[str]:
@@ -175,6 +179,9 @@ def _addat(S, x):
     sg = lambda s: re.sub(r"s$", "", norm(s))
     if not x:
         return
+    x = _up(x)
+    if norm(x) in ("boxed set", "box set"):
+        x = "Box Set"
     gf = lambda s: sg(s) in ("gatefold", "gatefold lp jacket")
     if gf(x):
         i = next((k for k, y in enumerate(at) if gf(y)), None)
@@ -260,7 +267,7 @@ def _take(S, f, raw=False):
         _addat(S, "Extended Play")
         return
     if n in _ED_SET or n.endswith("exclusive"):
-        ed.append(f)
+        ed.append(_up(f))
         return
     if n in _ATTR_SET or n == "boxed set":
         _addat(S, f)
@@ -298,6 +305,9 @@ def _parse_title(S):
             st["inch"] = f"{m.group(2)}-inch"
             if re.search(r"(?i)\bep\b", b):
                 _addat(S, "Extended Play")
+            continue
+        if re.search(r"(?i)picture\s*disc|zoetrope", b):
+            st["pic"] = True
             continue
         b2 = re.sub(r"(?i)\b(vinyl|lp)\b", "", b).strip()
         if b2 != b.strip():
@@ -402,7 +412,7 @@ def _color(S):
         if eco:
             c = f"{c} Eco".strip()
     if c:
-        ed += _E_RE.findall(c)
+        ed += [_up(x) for x in _E_RE.findall(c)]
         for a in _A_RE.findall(c):
             _addat(S, a)
         if re.search(r"(?i)\blimited\b", c):

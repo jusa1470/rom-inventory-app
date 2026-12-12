@@ -36,8 +36,6 @@ General rules:
 
 
 TODO:
-- autofill not working
-- get genre from discogs first and fallback to webami
 - phase 3 of rewrite
 - webami sync still slow regarless of worker increase
 - add db conflict detection with user review

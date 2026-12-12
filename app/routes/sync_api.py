@@ -1,6 +1,6 @@
 
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from app import config, db, jobs
 from app.auth import get_creds, require_session
@@ -86,3 +86,13 @@ def sync_after_push(creds: dict) -> None:
                 jobs.run_shopify_sync, creds["shopify_store"], creds["shopify_token"], False)
     except HTTPException:
         pass  # already running / no creds
+
+
+# Discogs
+
+@router.post("/discogs-dump")
+def start_discogs_dump(download: bool = True, path: str | None = None):
+    p = Path(path) if path else config.DISCOGS_DUMP_PATH
+    if not download and not p.exists():
+        raise HTTPException(400, f"File not found: {p}")
+    return _launch({}, (), "Discogs Dump", jobs.run_discogs_import, str(p), download)

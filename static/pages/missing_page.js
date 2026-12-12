@@ -68,6 +68,23 @@ export class MissingPage {
     this.fields = new Set(); this.sel = new Set(); this.edits = {}; this.byKey = {};
     this._request = 0;
     this.groups = new Set();
+    this.suggested = false; this.allSel = false; this.excl = new Set(); this.total = 0;
+  }
+  _isSel(key) { return this.allSel ? !this.excl.has(key) : this.sel.has(key); }
+  _setSel(key, on) {
+    if (this.allSel) on ? this.excl.delete(key) : this.excl.add(key);
+    else on ? this.sel.add(key) : this.sel.delete(key);
+  }
+  _resetSel() { this.allSel = false; this.excl.clear(); this.sel.clear(); }
+  async _stageAll() {
+    try {
+      const { staged } = await API.post("/api/missing/stage-all", {
+        kind: this.kind, q: this.q, fields: [...this.fields],
+        groups: this.kind === "products" ? [...this.groups] : [],
+        exclude: [...this.excl] });
+      Toast.success(`Staged ${staged} fields`);
+      this.edits = {}; this._count(); this._load();
+    } catch (e) { Toast.error(e.message); }
   }
   destroy() {}
 
@@ -83,6 +100,8 @@ export class MissingPage {
         <button class="btn btn-sm" data-k="variants">Variants</button>
         <input class="input" id="x-search" placeholder="Search title or vendor…" style="margin-left:12px;max-width:340px" value="${esc(this.q)}">
         <div style="flex:1"></div>
+        <label class="check-row" style="margin:0 12px 0 0"><input type="checkbox" id="x-sug" ${this.suggested ? "checked" : ""}><span>Has suggestions</span></label>
+        <button class="btn btn-ghost btn-sm" data-a="selall">Select all pages</button>
         <button class="btn btn-ghost btn-sm" data-a="stall">Stage all shown</button>
         <button class="btn btn-primary btn-sm" data-a="queue">Review &amp; push (<span id="x-count">0</span>)</button>
       </div>
@@ -107,15 +126,18 @@ export class MissingPage {
         <div id="x-pager-bottom"></div>
       </div>`;
     c.querySelectorAll("[data-k]").forEach(b => b.addEventListener("click", () => {
-      this.kind = b.dataset.k; this.fields.clear(); this.sel.clear(); this.page = 1;
+      this.kind = b.dataset.k; this.fields.clear(); this._resetSel(); this.page = 1;
       this._tabs(); this._load();
     }));
     c.querySelector("#x-search").addEventListener("input", debounce(e => {
-      this.q = e.target.value.trim(); this.page = 1; this._load();
+      this.q = e.target.value.trim(); this._resetSel(); this.page = 1; this._load();
     }));
+    c.querySelector("#x-sug").addEventListener("change", e => {
+      this.suggested = e.target.checked; this._resetSel(); this.page = 1; this._load();
+    });
     c.querySelector("#x-all").addEventListener("change", e => {
       Object.values(this.byKey).filter(r => r.kind === this.kind && r.shown)
-        .forEach(r => e.target.checked ? this.sel.add(k(r.kind, r.id)) : this.sel.delete(k(r.kind, r.id)));
+      .forEach(r => this._setSel(k(r.kind, r.id), e.target.checked));
       this._load();
     });
     const body = c.querySelector("#x-body");
@@ -130,7 +152,7 @@ export class MissingPage {
     });
     body.addEventListener("change", e => {
       const d = e.target.dataset;
-      if (d.s) { e.target.checked ? this.sel.add(d.s) : this.sel.delete(d.s); this._selbar(); }
+      if (d.s) { this._setSel(d.s, e.target.checked); this._selbar(); }
       if (d.e) (this.edits[d.e] ||= {})[d.f] = e.target.value;
     });
     body.addEventListener("click", e => {
@@ -144,14 +166,15 @@ export class MissingPage {
       if (!a) return;
       const shown = Object.values(this.byKey).filter(r => r.kind === this.kind && r.shown);
       const chosen = [...this.sel].map(x => this.byKey[x]).filter(r => r && r.kind === this.kind);
-      if (a === "desel") { this.sel.clear(); this._load(); }
-      if (a === "stsel") this._stage(chosen);
+      if (a === "desel") { this._resetSel(); this._load(); }
+      if (a === "selall") { this._resetSel(); this.allSel = true; this._load(); }
+      if (a === "stsel") this.allSel ? this._stageAll() : this._stage(chosen);
       if (a === "stall") this._stage(shown);
       if (a === "queue") this._queue();
     });
     c.querySelectorAll("[data-g]").forEach(cb => cb.addEventListener("change", () => {
       cb.checked ? this.groups.add(cb.dataset.g) : this.groups.delete(cb.dataset.g);
-      this.page = 1; this._tabs(); this._load();
+      this._resetSel(); this.page = 1; this._tabs(); this._load();
     }));
     this._tabs();
     this._count();
@@ -161,9 +184,10 @@ export class MissingPage {
   _selbar() {
     const bar = this.c.querySelector("#x-sel");
     if (!bar) return;
-    const n = [...this.sel].filter(x => x.startsWith(this.kind + "|")).length;
-    bar.style.display = n ? "flex" : "none";
-    this.c.querySelector("#x-seln").textContent = `${n} selected`;
+    const n = this.allSel ? this.total - this.excl.size
+      : [...this.sel].filter(x => x.startsWith(this.kind + "|")).length;
+    bar.style.display = n > 0 ? "flex" : "none";
+    this.c.querySelector("#x-seln").textContent = `${n} selected${this.allSel ? " (all pages)" : ""}`;
   }
 
   _tabs() {
@@ -179,7 +203,7 @@ export class MissingPage {
       `<label class="check-row" style="margin:0 12px 0 0"><input type="checkbox" data-f="${f}" ${this.fields.has(f) ? "checked" : ""}><span>${l}</span></label>`).join("");
     box.querySelectorAll("[data-f]").forEach(cb => cb.addEventListener("change", () => {
       cb.checked ? this.fields.add(cb.dataset.f) : this.fields.delete(cb.dataset.f);
-      this.page = 1; this._load();
+      this._resetSel(); this.page = 1; this._load();
     }));
   }
 
@@ -218,15 +242,19 @@ export class MissingPage {
       if (this.q) p.set("q", this.q);
       this.fields.forEach(f => p.append("fields", f));
       if (this.kind === "products") this.groups.forEach(g => p.append("groups", g));
+      if (this.suggested) p.set("suggested", "true");
       const data = await API.get(`/api/missing?${p}`);
       if (req !== this._request || !body.isConnected) return;
+      const pages = Math.max(1, Math.ceil(data.total / data.per_page));
+      if (this.page > pages) { this.page = pages; return this._load(); }
+      this.total = data.total;
       Object.values(this.byKey).forEach(r => { r.shown = false; });
       data.items.forEach(r => { r.kind = this.kind; r.shown = true; this.byKey[k(r.kind, r.id)] = r; });
       body.innerHTML = data.items.length ? data.items.map(r => {
         const key = k(r.kind, r.id);
         return `<tr>
-          <td><input type="checkbox" data-s="${esc(key)}" ${this.sel.has(key) ? "checked" : ""}></td>
-          <td><div class="pair"><span title="${esc(r.title)}">${esc(r.title)}</span><span class="sub" title="${esc(r.variant_title || "")}">${esc(r.variant_title || "")}</span></div>
+        <td><input type="checkbox" data-s="${esc(key)}" ${this._isSel(key) ? "checked" : ""}></td>
+        <td><div class="pair"><span title="${esc(r.title)}">${esc(r.title)}</span><span class="sub" title="${esc(r.variant_title || "")}">${esc(r.variant_title || "")}</span></div>
             ${r.kind === "products" ? `<div class="muted" style="white-space:normal;line-height:1.4"><div>Category: ${esc(r.current.category || "—")}</div><div>Product type: ${esc(r.current.product_type || "—")}</div><div>Type: ${esc(r.current.type || "—")}</div></div>` : ""}
           </td>
           <td>${truncCell(r.vendor)}</td>
@@ -240,7 +268,7 @@ export class MissingPage {
         </tr>`;
       }).join("") : '<tr><td colspan="5" class="empty-cell">Nothing missing</td></tr>';
       this.c.querySelector("#x-all").checked =
-        data.items.length > 0 && data.items.every(r => this.sel.has(k(r.kind, r.id)));
+      data.items.length > 0 && data.items.every(r => this._isSel(k(r.kind, r.id)));
       this._selbar();
       for (const id of ["#x-pager-top", "#x-pager-bottom"])
         buildPager(this.c.querySelector(id), data, pg => { this.page = pg; this._load(); });
@@ -335,11 +363,18 @@ export class MissingPage {
         }
         if (d.a === "push") {
           if (!sel.size) return Toast.info("Nothing selected");
-          const { results, errors, dry } = await pushEach(b, [...sel],
-            key => API.post("/api/missing/queue/push?sync=false", { keys: [key] }));
+          const keys = [...sel];
+          const chunks = Array.from({ length: Math.ceil(keys.length / 25) },
+            (_, i) => keys.slice(i * 25, i * 25 + 25));
+          const { results, errors, dry } = await pushEach(b, chunks,
+            g => API.post("/api/missing/queue/push?sync=false", { keys: g }));
           const pushed = results.reduce((n, r) => n + r.pushed, 0);
           pushToast({ errors, dry }, `Pushed ${pushed}`);
-          return load();
+          if (dry) return load();
+          sel.clear();
+          this._resetSel();
+          this.byKey = {};
+          return errors.length ? load() : this.render(this.c);
         }
       });
     };

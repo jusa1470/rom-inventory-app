@@ -8,7 +8,7 @@ from app import config, db, rules
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
 from app.db.webami_products import match_score
-from app.routes.common import shopify, webami
+from app.routes.common import discogs, shopify, webami
 from app.routes.sync_api import sync_after_push
 from app.webami.webami_helper import WEBAMI_FMT, norm, to_lbs
 
@@ -75,7 +75,7 @@ def _cat(client, name: str):
     return strip_gid(c["id"]), c["name"]
 
 
-def _prefill(w: dict, upc: str) -> dict:
+def _prefill(w: dict, upc: str, dc=None) -> dict:
     s = db.suggest_parts(w)
     vendor = db.canon(w.get("artist") or w.get("vendor"))
     inch = _inch(w.get("product_type"))
@@ -92,7 +92,7 @@ def _prefill(w: dict, upc: str) -> dict:
     }
     var = {k: str(v) for k, v in var.items() if v not in (None, "", "None")}
     prod = {"title": s["title"], "vendor": vendor, **_defaults(typ),
-            "genres": ", ".join(g for g in (w.get("genres") or "").split(",") if g)}
+            "genres": ", ".join(g for g in db.genres_for(w, dc).split(",") if g)}
     prod = {k: v for k, v in prod.items() if v}
     ve = db.find_variant_by_upc(upc)
     pe = ({"product_id": ve["product_id"], "title": ve["product_title"]} if ve
@@ -159,10 +159,12 @@ def new_options():
 
 
 @router.get("/fuzzy")
-def fuzzy(title: str = "", vendor: str = "", type: str = "", used: bool = False):
+def fuzzy(title: str = "", vendor: str = "", type: str = "", used: bool = False,
+          creds: dict = Depends(get_creds)):
     wm = [] if used else db.fuzzy_webami(title, vendor, type)
+    dc = discogs(creds)
     for w in wm:
-        w["prefill"] = _prefill(w, w["upc"])["prefill"]
+        w["prefill"] = _prefill(w, w["upc"], dc)["prefill"]
     return {"items": db.fuzzy_shopify(title, vendor, type, used), "webami": wm}
 
 
@@ -176,7 +178,7 @@ def by_upc(upc: str, creds: dict = Depends(get_creds)):
         raise HTTPException(502, str(e))
     if not w.get("title"):
         raise HTTPException(404, "UPC not found in WebAMI")
-    return _prefill(w, upc)
+    return _prefill(w, upc, discogs(creds))
 
 
 @router.get("/channels")
@@ -335,10 +337,18 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
             raise HTTPException(502, str(e))
     db.decorate_candidates(variant_id, cands)
     cands.sort(key=lambda c: (-c["score"], c["tier"]))
-    for c in cands:
+    cands = cands[:15]
+    dc = discogs(creds)
+    for i, c in enumerate(cands):
         c["suggested"] = db.suggest_parts(c)
         c["defaults"] = _defaults(config.type_for_format(c.get("product_type")) or "")
-    return {"items": cands[:15]}
+        c["genres"] = db.genres_for(c, dc)
+    out = {"items": cands, "genres": db.genres_for(
+        {"title": p["title"], "artist": p["vendor"],
+         "genres": (cands[0].get("genres") if cands else "")}, dc)}
+    if not cands:
+        out["parts"] = db.suggest_parts({"title": p["title"]})
+    return out
 
 
 @router.get("/{product_id}/receipts")

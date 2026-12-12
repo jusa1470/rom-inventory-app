@@ -4,6 +4,7 @@ from app.db.artists import (
     remove_alias, set_ignored, vendor_changes
 )
 from app.db.connection import get_conn, transaction
+from app.db.discogs_products import genres_for, discogs_wait, dump_ready
 from app.db.missing import list_missing, mq_set, mq_remove, mq_review, mq_list
 from app.db.prices import (
     get_price_variants, save_price_check, resolve_price_check, list_price_changes,
@@ -49,6 +50,9 @@ __all__: list[str] = [
     
     # Connection functions
     "get_conn", "transaction",
+    
+    # Discogs product functions
+    "genres_for", "discogs_wait", "dump_ready",
 
     # Missing data functions
     "list_missing", "mq_set", "mq_remove", "mq_review", "mq_list",

@@ -20,7 +20,7 @@ _EDITIONS = [
     "Original Master Recording", "Master Recording", "Silver Collection", "One-Step",
 ]
 _ATTRS = [
-    "Gatefold LP Jacket", "Gatefold", "7in Box Set", "Box Set", "Booklet",
+    "Gatefold LP Jacket", "Gatefold", "7in Box Set", "Box Set", "Boxed Set", "Booklet",
     "Digital Download Card", "Mask Cover", "Bonus Tracks", "Bonus Track", "Added Track",
     "Bonus LP", "Bonus CD", "Bonus 7-Inch", "Poster", "Lithograph", "Sticker", "Stickers",
     "Signed Polaroid", "Signed Postcard", "Signed", "Alternative Cover", "Alternate Artwork",

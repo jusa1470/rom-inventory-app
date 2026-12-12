@@ -12,6 +12,7 @@ const LOG_NAMES = {
   webami_sync: 'WebAMI order sync',
   webami_resolve: 'WebAMI product fetch',
   price_check: 'Price check',
+  discogs_dump: 'Discogs dump import',
 };
 const fmtDetails = d => (d || '').replace(/(\w+):(\d+)/g, '$2 $1').replace(/\s(?=\d+ )/g, ' · ');
 const fmtSecs = s => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${s}s`);
@@ -25,6 +26,9 @@ const SYNCS = [
     unit: 'order items', hidden: true },
   { key: 'prices', name: 'Price Check', url: '/api/sync/prices', unit: 'variants',
     meta: 'Look up the current WebAMI cost for every variant with a UPC. Results show on the Prices page.' },
+  { key: 'discogs', name: 'Discogs Dump', url: '/api/sync/discogs-dump', unit: 'masters',
+    label: 'Download & import',
+    meta: 'Download the latest Discogs masters dump (~500 MB) and import it for local genre lookups. Takes several minutes.' },
 ];
 
 export class DashboardPage {
@@ -69,7 +73,7 @@ export class DashboardPage {
               </div>
             </div>
             <div class="sync-actions">
-              <button class="btn btn-primary" id="btn-${s.key}">${s.key !== 'prices' ? 'Sync Recent' : 'Pull Prices'}</button>
+              <button class="btn btn-primary" id="btn-${s.key}">${s.label || (s.key !== 'prices' ? 'Sync Recent' : 'Pull Prices')}</button>
               ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-products">Fetch products</button>' : ''}
               ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-update">Update existing</button>' : ''}
               ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-refetch">Re-fetch all</button>' : ''}

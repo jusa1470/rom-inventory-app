@@ -1,6 +1,7 @@
 from app import config
 from app.db.artists import canon
 from app.db.connection import get_conn, rows, transaction
+from app.db.discogs_products import genres_for
 from app.db.prices import sell_price
 from app.rules import is_used, media_sql, type_sql, used_sql
 from app.webami.webami_classify import suggest_parts, variant_title
@@ -32,7 +33,7 @@ def _wm(c, upc):
     return dict(r) if r else None
 
 
-def _sug(kind, w):
+def _sug(kind, w, dc = None, genres = False):
     s = suggest_parts(w)
     fmt = (config.type_for_format(w.get("product_type"))
            or SHOPIFY_TYPE.get((w.get("product_type") or "").strip().lower(), ""))
@@ -41,7 +42,7 @@ def _sug(kind, w):
     if kind == "products":
         d = {"title": s["title"], "vendor": canon(w.get("artist") or w.get("vendor")),
              "product_type": cat.get("product_type"), "type": fmt, "category": cat.get("category"),
-             "genres": ", ".join(g for g in (w.get("genres") or "").split(",") if g)}
+             "genres": ", ".join(g for g in genres_for(w, dc).split(",") if g) if genres else ""}
     else:
         d = {"title": variant_title(s), "image": w.get("image_url"),
              "release_date": w.get("release_date"), "upc": w.get("upc"),
@@ -162,7 +163,7 @@ def _optional(kind, is_media, used_row) -> list[str]:
     return ["image", "cost"] if used_row else ["image", "genres"]
 
 
-def _enrich(conn, kind, r, flags, fields, use, staged, cache):
+def _enrich(conn, kind, r, flags, fields, use, staged, cache, dc=None):
     r["missing"] = [f for f in flags if r.pop(f"f_{f}")]
     ptype, pptype, u, pcat = r.pop("ptype"), r.pop("pptype"), r.pop("u"), r.pop("pcat", None)
     tags = r.pop("ptags", None)
@@ -177,7 +178,8 @@ def _enrich(conn, kind, r, flags, fields, use, staged, cache):
     w = _wm(conn, u) if u else None
     if w is None and not products:
         w = _local_match(r, ptype, pptype, cache)
-    sug = {k: v for k, v in (_sug(kind, w) if w else {}).items() if k in r["missing"]}
+    sug = {k: v for k, v in (_sug(kind, w, dc, "genres" in r["missing"])
+                             if w else {}).items() if k in r["missing"]}
     if cat:
         fb = {"type": cat["name"], "product_type": cat["product_type"], "category": cat["category"]}
         sug = {**{k: v for k, v in fb.items() if k in r["missing"]}, **sug}
@@ -189,7 +191,8 @@ def _enrich(conn, kind, r, flags, fields, use, staged, cache):
 
 
 def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
-                 per_page: int = 50, groups: list[str] | None = None) -> dict:
+                 per_page: int | None = 50, groups: list[str] | None = None,
+                 dc=None, suggested: bool = False) -> dict:
     conn = get_conn()
     media, used = media_sql("p."), used_sql("p.")
     flags = FIELDS[kind]
@@ -200,13 +203,25 @@ def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
     sel += f", {media} AS is_media, {used} AS is_used_row"
     where, params = _where(kind, flags, use, media, used, groups or [], q)
     frm, cols, order = _source(kind)
-    total = conn.execute(f"SELECT COUNT(*) {frm} WHERE {where}", params).fetchone()[0]
-    items = rows(conn.execute(
-        f"SELECT {cols}, {sel} {frm} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
-        [*params, per_page, (max(page, 1) - 1) * per_page]).fetchall())
+    base = f"SELECT {cols}, {sel} {frm} WHERE {where} ORDER BY {order}"
+    everything = suggested or per_page is None
+    if everything:
+        items = rows(conn.execute(base, params).fetchall())
+    else:
+        total = conn.execute(f"SELECT COUNT(*) {frm} WHERE {where}", params).fetchone()[0]
+        items = rows(conn.execute(
+            f"{base} LIMIT ? OFFSET ?",
+            [*params, per_page, (max(page, 1) - 1) * per_page]).fetchall())
     staged, cache = _staged(conn, kind), {}
     for r in items:
-        _enrich(conn, kind, r, flags, fields, use, staged, cache)
+        _enrich(conn, kind, r, flags, fields, use, staged, cache, dc)
+    if everything:
+        if suggested:
+            items = [r for r in items if r["suggest"]]
+        total = len(items)
+        if per_page is not None:
+            s = (max(page, 1) - 1) * per_page
+            items = items[s:s + per_page]
     return {"items": items, "total": total}
 
 

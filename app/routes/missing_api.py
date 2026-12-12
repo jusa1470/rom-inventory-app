@@ -1,12 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from app import db
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
 from app.routes.sync_api import sync_after_push
-from app.routes.common import shopify
+from app.routes.common import discogs, shopify
 
 router = APIRouter(prefix="/api/missing", tags=["missing"], dependencies=[Depends(require_session)])
 Kind = Literal["products", "variants"]
@@ -27,12 +27,23 @@ class Push(BaseModel):
     keys: list[str] | None = None
 
 
+class StageAll(BaseModel):
+    kind: Kind
+    q: str = ""
+    fields: list[str] = []
+    groups: list[str] = []
+    exclude: list[str] = []
+
+
 @router.get("")
 def missing(kind: Kind = "products", q: str | None = None,
             fields: list[str] | None = Query(None), page: int = Query(1, ge=1),
             per_page: int = Query(50, ge=1, le=200),
-            groups: list[str] | None = Query(None)):
-    res = db.list_missing(kind, fields or [], q.strip() if q else "", page, per_page, groups or [])
+            groups: list[str] | None = Query(None), suggested: bool = False):
+    if "genres" in (fields or []) and not db.dump_ready():
+        raise HTTPException(400, "No Discogs masters imported. Import first (Dashboard).")
+    res = db.list_missing(kind, fields or [], q.strip() if q else "", page, per_page,
+                          groups or [], None, suggested)
     return {**res, "page": page, "per_page": per_page}
 
 
@@ -133,6 +144,10 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
         except Exception as e:
             return t, None, e
 
+    gen = {i: [g.strip() for g in f["genres"].split(",") if g.strip()]
+           for i, f in pg.items() if set(f) == {"genres"}}
+    gen = {i: g for i, g in gen.items() if g}
+    pg = {i: f for i, f in pg.items() if i not in gen}
     tasks = [("p", i, f) for i, f in pg.items()]
     tasks += [("v", pid, list(d.items())) for pid, d in vby.items()]
     pushed, errors = 0, []
@@ -156,6 +171,33 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
                     continue
                 db.mq_remove([{"kind": "variants", "id": id_}])
                 pushed += 1
+    if gen:
+        try:
+            client.set_product_genres(gen, cfg)
+            for i, g in gen.items():
+                db.update_local(i, {"genres": g}, [])
+                db.mq_remove([{"kind": "products", "id": i}])
+            pushed += len(gen)
+        except Exception as e:
+            errors.append(f"genres batch: {e}")
     if sync and pushed:
         sync_after_push(creds)
     return {"ok": not errors, "pushed": pushed, "errors": errors}
+
+
+@router.post("/stage-all")
+def stage_all(body: StageAll):
+    if "genres" in body.fields and not db.dump_ready():
+        raise HTTPException(400, "No Discogs masters imported. Import first (Dashboard).")
+    res = db.list_missing(body.kind, body.fields, body.q.strip(), 1, None,
+                          body.groups, None, True)
+    ex, items = set(body.exclude), []
+    for r in res["items"]:
+        if f"{body.kind}|{r['id']}" in ex:
+            continue
+        for f in r["missing"]:
+            v = (r["suggest"].get(f) or "").strip()
+            if v and f not in r["staged"]:
+                items.append({"kind": body.kind, "id": r["id"], "field": f, "value": v})
+    db.mq_set(items)
+    return {"ok": True, "staged": len(items)}

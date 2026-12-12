@@ -7,7 +7,7 @@ from app import db
 from app.auth import get_creds, require_session
 from app.routes.sync_api import sync_after_push
 from app.services.receiving import _apply, _left, _plan, _view, _wp
-from app.routes.common import shopify
+from app.routes.common import discogs, shopify
 
 
 router = APIRouter(
@@ -129,7 +129,7 @@ def queue_clear():
 def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True, "errors": []}
-    client, cfg = shopify(creds), db.get_config()
+    client, cfg, dc = shopify(creds), db.get_config(), discogs(creds)
     updated = variants = created = 0
     errors = []
     for r in db.rq_list():
@@ -140,7 +140,7 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
             pl = _plan(r)
             cost = (r["wm_cost"] if key in body.cost_keys and r["wm_cost"] is not None
                     and pl["action"] in ("update", "map") else None)
-            res = _apply(client, cfg, r, pl, cost, key in body.title_keys)
+            res = _apply(client, cfg, r, pl, cost, key in body.title_keys, dc)
         except Exception as e:
             errors.append(f"{r['upc']}: {e}")
             continue

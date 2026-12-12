@@ -14,11 +14,11 @@ def _left(guid: str, upc: str) -> int:
     return max(0, sum(i["quantity"] for i in ls) - ls[0]["received"]) if ls else 0
 
 
-def _build(wp: dict, upc: str, qty: int = 0):
+def _build(wp: dict, upc: str, qty: int = 0, dc = None):
     s = db.suggest_parts(wp)
     fmt = config.type_for_format(wp.get("product_type")) or wp.get("product_type")
     cat = config.category(fmt) or {}
-    genres = [g.strip() for g in (wp.get("genres") or "").split(",") if g.strip()]
+    genres = [g.strip() for g in db.genres_for(wp, dc).split(",") if g.strip()]
     p = {"title": s["title"], "vendor": db.canon(wp.get("artist") or wp.get("vendor")),
          "status": "ACTIVE", "type": fmt, "tags": ["New", fmt], "genres": genres,
          "category_id": cat.get("category_id"), "product_type": cat.get("product_type"),}
@@ -77,7 +77,7 @@ def _view(r: dict) -> dict:
     return pl
 
 
-def _apply(client, cfg, r: dict, pl: dict, cost: float | None, titles: bool = False):
+def _apply(client, cfg, r: dict, pl: dict, cost: float | None, titles: bool = False, dc=None):
     guid, upc, qty = r["order_guid"], r["upc"], r["qty"]
     if pl["action"] in ("update", "map"):
         v = db.get_variant(pl["variant_id"])
@@ -103,7 +103,7 @@ def _apply(client, cfg, r: dict, pl: dict, cost: float | None, titles: bool = Fa
     wp = _wp(guid, upc)
     if not wp:
         raise RuntimeError("No synced WebAMI product for this item (run Fetch products)")
-    p, variant = _build(wp, upc, qty)
+    p, variant = _build(wp, upc, qty, dc)
     if pl["action"] == "variant":
         pid = pl["product_id"]
     else:

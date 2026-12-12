@@ -15,7 +15,7 @@
  * @property {any[]} _opts.type
  * @property {(p: any, product: any, variants: any, ex: any, o?: any) => Promise<void>} _handleConflict
  * @property {(ctx: any, btn: HTMLElement) => Promise<void>} _saveEdit
- * @property {(ctx: any, row: HTMLElement) => Promise<void>} _choose
+ * @property {(ctx: any, c: any, row: HTMLElement) => Promise<void>} _choose
  * @property {(ctx: any, row: HTMLElement) => Promise<void>} _autofill
  */
 export {};

@@ -18,6 +18,7 @@ WEBAMI_WORKERS_MIN = 1
 WEBAMI_WORKERS_MAX = 20
 
 DISCOGS_BASE_URL = os.environ.get("RECORDSYNC_DISCOGS_URL", "https://api.discogs.com")
+DISCOGS_DUMP_PATH = Path(os.environ.get("RECORDSYNC_DISCOGS_DUMP", BASE_DIR / "discogs_masters.xml.gz"))
 
 # Must exactly match a redirect URL registered on the Shopify app.
 OAUTH_REDIRECT_URI = os.environ.get(
