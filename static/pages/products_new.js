@@ -1,4 +1,5 @@
 import { API } from '../api.js';
+import { withConflicts } from '../components/conflicts.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
 import { esc, sellPrice, thumb, variantTitle } from '../util.js';
@@ -187,11 +188,20 @@ export class NewProduct {
           let r;
           if (it.act === "update") {
             delete v.inventory_quantity;
-            r = await API.put(`/api/products/${encodeURIComponent(it.ve.product_id)}`, { product: {}, variants: [{ id: it.ve.variant_id, ...v }] });
+            r = await withConflicts(resolutions => API.put(
+              `/api/products/${encodeURIComponent(it.pe.product_id)}`, 
+              { product: {}, variants: [{ id: it.ve.variant_id, ...v }], resolutions, base: it.pe })
+            );
           } else if (it.act === "variant") {
-            r = await API.put(`/api/products/${encodeURIComponent(it.pe.product_id)}`, { product: {}, variants: [v] });
+            r = await withConflicts(resolutions => API.put(
+              `/api/products/${encodeURIComponent(it.pe.product_id)}`, 
+              { product: {}, variants: [v], resolutions, base: it.pe })
+            );
           } else {
-            r = await API.post("/api/products", { product: this._productPayload(it.p), variants: [v] });
+            r = await withConflicts(resolutions => API.post(
+              "/api/products", 
+              { product: this._productPayload(it.p), variants: [v], resolutions })
+            );
           }
           if (r.dry_run) { Modal.close(); return Toast.warning("Test mode: nothing written"); }
           ok++;

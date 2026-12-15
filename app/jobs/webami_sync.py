@@ -18,8 +18,8 @@ def run_webami_sync(job_id: str, base_url: str, username: str, password: str) ->
         raise
 
 
-def _resolve(client: WebamiClient, job_id: str) -> int:
-    pending = db.get_unresolved_items()
+def _resolve(client: WebamiClient, job_id: str, include_stale: bool = False) -> int:
+    pending = db.get_unresolved_items(include_stale)
     update(job_id, total=len(pending), progress=0, unit="order items", message=f"Resolving {len(pending)} order items…")
     errors = done = 0
 
@@ -129,7 +129,7 @@ def run_webami_resolve(job_id: str, base_url: str, username: str, password: str,
             db.reset_webami_products()
         elif update_existing:
             db.mark_all_stale()
-        errors = _resolve(client, job_id)
+        errors = _resolve(client, job_id, refetch or update_existing)
     except Exception as exc:
         db.log_sync("webami_resolve", "error", str(exc))
         raise

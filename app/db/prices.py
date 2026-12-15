@@ -73,9 +73,10 @@ def price_queue_add(ids: list[str]) -> None:
         return
     with transaction() as conn:
         conn.execute(
-            f"INSERT OR IGNORE INTO price_queue (variant_id, new_price) "
-            f"SELECT variant_id, ROUND(new_cost/{DIV},2) FROM price_checks "
-            f"WHERE new_cost IS NOT NULL AND variant_id IN ({','.join('?' * len(ids))})", ids)
+            f"INSERT OR IGNORE INTO price_queue (variant_id, new_price, base_price, base_cost) "
+            f"SELECT c.variant_id, ROUND(c.new_cost/{DIV},2), v.price, v.cost FROM price_checks c "
+            f"JOIN shopify_variants v ON v.variant_id=c.variant_id "
+            f"WHERE c.new_cost IS NOT NULL AND c.variant_id IN ({','.join('?' * len(ids))})", ids)
 
 
 def price_queue_remove(ids: list[str]) -> None:
@@ -91,8 +92,8 @@ def price_queue_filtered(f: dict, add: bool) -> None:
     with transaction() as conn:
         if add:
             conn.execute(
-                f"INSERT OR IGNORE INTO price_queue (variant_id, new_price) "
-                f"SELECT c.variant_id, ROUND(c.new_cost/{DIV},2) {_FROM} WHERE {w}", p)
+                f"INSERT OR IGNORE INTO price_queue (variant_id, new_price, base_price, base_cost) "
+                f"SELECT c.variant_id, ROUND(c.new_cost/{DIV},2), v.price, v.cost {_FROM} WHERE {w}", p)
         else:
             conn.execute(
                 f"DELETE FROM price_queue WHERE variant_id IN (SELECT c.variant_id {_FROM} WHERE {w})", p)
@@ -107,7 +108,7 @@ def list_price_queue() -> list[dict]:
     return rows(get_conn().execute(
         f"SELECT q.variant_id, p.product_id, p.title, v.title AS variant_title, p.vendor, v.upc, "
         f"CAST(v.cost AS REAL) AS old_cost, c.new_cost, CAST(v.price AS REAL) AS old_price, "
-        f"q.new_price FROM price_queue q JOIN price_checks c ON c.variant_id=q.variant_id "
+        f"q.new_price, q.base_price, q.base_cost FROM price_queue q JOIN price_checks c ON c.variant_id=q.variant_id "
         f"JOIN shopify_variants v ON v.variant_id=q.variant_id "
         f"JOIN shopify_products p ON p.product_id=v.product_id "
         f"ORDER BY p.vendor COLLATE NOCASE, p.title COLLATE NOCASE").fetchall())
@@ -115,3 +116,8 @@ def list_price_queue() -> list[dict]:
 
 def sell_price(cost: float) -> float:
     return round(cost / DIV, 2)
+
+
+def reset_price_check(variant_id: str) -> None:
+    with transaction() as conn:
+        conn.execute("DELETE FROM price_checks WHERE variant_id=?", (variant_id,))

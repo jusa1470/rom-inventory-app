@@ -3,6 +3,8 @@ from app.db.artists import canon
 from app.db.connection import get_conn, rows, transaction
 from app.db.discogs_products import genres_for
 from app.db.prices import sell_price
+from app.db.shopify_products import get_product_detail
+from app.db.webami_products import _index, suggest_local
 from app.rules import is_used, media_sql, type_sql, used_sql
 from app.webami.webami_classify import suggest_parts, variant_title
 from app.webami.webami_helper import SHOPIFY_TYPE, to_lbs
@@ -23,6 +25,8 @@ FIELDS = {
     },
 }
 OPTIONAL = {"products": {"genres", "image", "weight", "upc"}, "variants": {"image"}}
+_IDX: dict = {"key": None, "data": None}
+_cache: dict = {"key": None, "items": None}
 
 
 def _wm(c, upc):
@@ -33,18 +37,19 @@ def _wm(c, upc):
     return dict(r) if r else None
 
 
-def _sug(kind, w, dc = None, genres = False):
-    s = suggest_parts(w)
+def _sug(kind, w, dc=None, genres=False, need=None):
+    t = need is None or "title" in need
+    s = suggest_parts(w) if t else {}
     fmt = (config.type_for_format(w.get("product_type"))
            or SHOPIFY_TYPE.get((w.get("product_type") or "").strip().lower(), ""))
     cat = config.category(fmt) or {}
     cost = w.get("price")
     if kind == "products":
-        d = {"title": s["title"], "vendor": canon(w.get("artist") or w.get("vendor")),
+        d = {"title": s["title"] if t else None, "vendor": canon(w.get("artist") or w.get("vendor")),
              "product_type": cat.get("product_type"), "type": fmt, "category": cat.get("category"),
              "genres": ", ".join(g for g in genres_for(w, dc).split(",") if g) if genres else ""}
     else:
-        d = {"title": variant_title(s), "image": w.get("image_url"),
+        d = {"title": variant_title(s) if t else None, "image": w.get("image_url"),
              "release_date": w.get("release_date"), "upc": w.get("upc"),
              "description": w.get("description"),
              "cost": None if cost is None else f"{cost:.2f}",
@@ -137,9 +142,15 @@ def _category(r, ptype, pptype, pcat):
     return c
 
 
+def _get_idx(conn):
+    k = tuple(conn.execute("SELECT COUNT(*), MAX(last_synced) FROM webami_products").fetchone())
+    if _IDX["key"] != k:
+        _IDX["data"], _IDX["key"] = _index(), k
+    return _IDX["data"]
+
+
 def _local_match(r, ptype, pptype, cache):
-    from app.db.webami_products import _index, suggest_local
-    idx = cache.get("idx") or cache.setdefault("idx", _index())
+    idx = cache.get("idx") or cache.setdefault("idx", _get_idx(get_conn()))
     cands = suggest_local({"title": r["title"], "vendor": r["vendor"] or "", "type": ptype,
                            "product_type": pptype, "variant_title": r["variant_title"]}, idx)
     return cands[0] if cands else None
@@ -176,9 +187,9 @@ def _enrich(conn, kind, r, flags, fields, use, staged, cache, dc=None):
     r.pop("_bad", None)
     r["missing"] = [f for f in r["missing"] if f in keep]
     w = _wm(conn, u) if u else None
-    if w is None and not products:
+    if w is None and not products and r["missing"]:
         w = _local_match(r, ptype, pptype, cache)
-    sug = {k: v for k, v in (_sug(kind, w, dc, "genres" in r["missing"])
+    sug = {k: v for k, v in (_sug(kind, w, dc, "genres" in r["missing"], set(r["missing"]))
                              if w else {}).items() if k in r["missing"]}
     if cat:
         fb = {"type": cat["name"], "product_type": cat["product_type"], "category": cat["category"]}
@@ -190,6 +201,11 @@ def _enrich(conn, kind, r, flags, fields, use, staged, cache, dc=None):
     r["staged"] = staged.get(r["id"], {})
 
 
+def _ver(conn) -> tuple:
+    one = lambda t: tuple(conn.execute(f"SELECT COUNT(*), MAX(last_synced) FROM {t}").fetchone())
+    return (one("webami_products"), one("shopify_products"))
+
+
 def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
                  per_page: int | None = 50, groups: list[str] | None = None,
                  dc=None, suggested: bool = False) -> dict:
@@ -198,7 +214,8 @@ def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
     flags = FIELDS[kind]
     if kind == "products":
         flags = _product_flags(flags, media, used, fields)
-    use = [f for f in fields if f in flags] or [f for f in flags if f not in OPTIONAL[kind]]
+    use = [f for f in fields if f in flags] or [
+        f for f in flags if suggested or f not in OPTIONAL[kind]]
     sel = ", ".join(f"({flags[f]}) AS f_{f}" for f in flags)
     sel += f", {media} AS is_media, {used} AS is_used_row"
     where, params = _where(kind, flags, use, media, used, groups or [], q)
@@ -206,34 +223,50 @@ def list_missing(kind: str, fields: list[str], q: str = "", page: int = 1,
     base = f"SELECT {cols}, {sel} {frm} WHERE {where} ORDER BY {order}"
     everything = suggested or per_page is None
     if everything:
-        items = rows(conn.execute(base, params).fetchall())
-    else:
-        total = conn.execute(f"SELECT COUNT(*) {frm} WHERE {where}", params).fetchone()[0]
-        items = rows(conn.execute(
-            f"{base} LIMIT ? OFFSET ?",
-            [*params, per_page, (max(page, 1) - 1) * per_page]).fetchall())
-    staged, cache = _staged(conn, kind), {}
-    for r in items:
-        _enrich(conn, kind, r, flags, fields, use, staged, cache, dc)
-    if everything:
-        if suggested:
-            items = [r for r in items if r["suggest"]]
+        ck = (kind, q, tuple(fields), tuple(groups or []), suggested, _ver(conn))
+        staged = _staged(conn, kind)
+        if _cache["key"] == ck:
+            items = _cache["items"]
+        else:
+            items = rows(conn.execute(base, params).fetchall())
+            cache = {}
+            for r in items:
+                _enrich(conn, kind, r, flags, fields, use, staged, cache, dc)
+            if suggested:
+                only = set(fields) if fields else None
+                items = [r for r in items if any(
+                    str(r["suggest"].get(f) or "").strip() not in ("", "None")
+                    for f in r["missing"] if only is None or f in only)]
+            if dc is None:
+                _cache["key"], _cache["items"] = ck, items
+        for r in items:
+            r["staged"] = staged.get(r["id"], {})
         total = len(items)
         if per_page is not None:
             s = (max(page, 1) - 1) * per_page
             items = items[s:s + per_page]
+        return {"items": items, "total": total}
+    total = conn.execute(f"SELECT COUNT(*) {frm} WHERE {where}", params).fetchone()[0]
+    items = rows(conn.execute(
+        f"{base} LIMIT ? OFFSET ?",
+        [*params, per_page, (max(page, 1) - 1) * per_page]).fetchall())
+    staged, cache = _staged(conn, kind), {}
+    for r in items:
+        _enrich(conn, kind, r, flags, fields, use, staged, cache, dc)
     return {"items": items, "total": total}
 
 
 def mq_set(items: list[dict]) -> None:
     with transaction() as c:
         c.executemany(
-            "INSERT INTO missing_queue (kind,id,field,value) VALUES (?,?,?,?) "
+            "INSERT INTO missing_queue (kind,id,field,value,base) VALUES (?,?,?,?,?) "
             "ON CONFLICT(kind,id,field) DO UPDATE SET value=excluded.value",
-            [(i["kind"], i["id"], i["field"], i["value"]) for i in items])
+            [(i["kind"], i["id"], i["field"], i["value"],
+                current(i["kind"], i["id"], i["field"])) for i in items])
 
 
 def mq_remove(items: list[dict]) -> None:
+    _cache["key"] = None
     with transaction() as c:
         for i in items:
             if i.get("field"):
@@ -254,7 +287,7 @@ def mq_review(kind: str, ids: list[str], on: bool) -> None:
 
 def mq_list() -> list[dict]:
     return rows(get_conn().execute(
-        "SELECT q.kind, q.id, q.field, q.value, "
+        "SELECT q.kind, q.id, q.field, q.value, q.base, "
         "CASE q.kind WHEN 'products' THEN p.title ELSE pv.title END AS title, "
         "CASE q.kind WHEN 'products' THEN p.vendor ELSE pv.vendor END AS vendor, "
         "v.title AS variant_title, COALESCE(v.product_id, p.product_id) AS product_id "
@@ -263,3 +296,17 @@ def mq_list() -> list[dict]:
         "LEFT JOIN shopify_variants v ON q.kind='variants' AND v.variant_id=q.id "
         "LEFT JOIN shopify_products pv ON pv.product_id=v.product_id "
         "ORDER BY title COLLATE NOCASE, q.id").fetchall())
+
+
+def current(kind, id_, field):
+    if kind == "variants":
+        r = get_conn().execute("SELECT * FROM shopify_variants WHERE variant_id=?", (id_,)).fetchone()
+        return None if not r else str(dict(r).get("media_id" if field == "image" else field) or "")
+    p = get_product_detail(id_)
+    if not p:
+        return None
+    if field == "image":
+        return ",".join(i["media_id"] for i in p["images"])
+    if field in ("price", "cost", "weight"):
+        return "|".join(str(v[field] or "") for v in p["variants"])
+    return str(p.get("category_name" if field == "category" else field) or "")

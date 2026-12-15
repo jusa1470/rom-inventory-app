@@ -225,3 +225,17 @@ mutation SetMf($metafields: [MetafieldsSetInput!]!) {
   metafieldsSet(metafields: $metafields) { userErrors { field message } }
 }
 """
+
+def product_query(cfg):
+    mf = lambda es: " ".join(
+        f"{a}: metafield(namespace: {json.dumps(cfg[n])}, key: {json.dumps(cfg[k])}) {{ value }}"
+        for a, n, k in es)
+    return f"""query($id: ID!) {{ product(id: $id) {{
+      id title vendor status tags handle createdAt updatedAt productType category {{ id name }}
+      {mf(BULK_PRODUCT_MF)}
+      media(first: 3) {{ nodes {{ id preview {{ image {{ url }} }} }} }}
+      variants(first: 100) {{ nodes {{
+        id title price taxable inventoryQuantity barcode {mf(BULK_VARIANT_MF)}
+        media(first: 1) {{ nodes {{ id }} }}
+        inventoryItem {{ id unitCost {{ amount }} measurement {{ weight {{ value unit }} }} }}
+      }} }} }} }}"""

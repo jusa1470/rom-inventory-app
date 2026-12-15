@@ -197,7 +197,7 @@ export class PricesPage {
           if (!items.length) return;
           const groups = Object.values(Object.groupBy(items, r => r.product_id));
           const { results, errors, dry } = await pushEach(btn, groups,
-            g => API.post('/api/prices/queue/push?sync=false', { variant_ids: g.map(r => r.variant_id) }));
+            (g, resolutions) => API.post('/api/prices/queue/push?sync=false', { variant_ids: g.map(r => r.variant_id), resolutions }));
           const pushed = results.reduce((n, r) => n + r.pushed, 0);
           pushToast({ errors, dry }, `Updated ${pushed} variants`);
           Modal.close();

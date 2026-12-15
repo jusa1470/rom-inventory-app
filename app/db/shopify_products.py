@@ -343,6 +343,7 @@ def add_local_product(product_id: str, product: dict) -> None:
 def delete_local_product(product_id: str) -> None:
     ids = "SELECT variant_id FROM shopify_variants WHERE product_id=?"
     with transaction() as conn:
+        conn.execute("DELETE FROM conflict_flags WHERE product_id=?", (product_id,))
         conn.execute(f"DELETE FROM price_queue WHERE variant_id IN ({ids})", (product_id,))
         conn.execute(f"DELETE FROM price_checks WHERE variant_id IN ({ids})", (product_id,))
         conn.execute("DELETE FROM shopify_products WHERE product_id=?", (product_id,))

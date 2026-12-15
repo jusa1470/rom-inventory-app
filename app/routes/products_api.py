@@ -10,6 +10,7 @@ from app.db.connection import strip_gid
 from app.db.webami_products import match_score
 from app.routes.common import discogs, shopify, webami
 from app.routes.sync_api import sync_after_push
+from app.services.conflicts import diff, dup_handle, dup_new, dup_variant, guard_edit, refresh
 from app.webami.webami_helper import WEBAMI_FMT, norm, to_lbs
 
 router = APIRouter(
@@ -52,6 +53,8 @@ class VariantIn(BaseModel):
 class ProductUpdate(BaseModel):
     product: ProductIn = ProductIn()
     variants: list[VariantIn] = []
+    base: dict | None = None
+    resolutions: dict[str, dict] = {}
 
 
 def _inch(fmt: str | None) -> str | None:
@@ -211,6 +214,17 @@ def create_product(body: ProductUpdate, creds: dict = Depends(get_creds)):
     miss = rules.check_new(p, vs)
     if miss:
         raise HTTPException(400, f"Missing: {', '.join(miss)}")
+    ok, c = dup_handle(p, body.resolutions)
+    if not ok:
+        return {"ok": not c, "skipped": not c, "conflicts": [c] if c else []}
+    act, ex, c = dup_new(p, vs, body.resolutions)
+    if c:
+        return {"ok": False, "conflicts": [c]}
+    if act == "skip":
+        return {"ok": True, "skipped": True}
+    if act == "merge":
+        return update_product_fields(ex, ProductUpdate(
+            variants=body.variants, resolutions=body.resolutions), creds)
     client = shopify(creds)
     cfg = db.get_config()
     try:
@@ -234,10 +248,15 @@ def create_product(body: ProductUpdate, creds: dict = Depends(get_creds)):
 
 
 @router.delete("/{product_id}")
-def delete_product(product_id: str, creds: dict = Depends(get_creds)):
+def delete_product(product_id: str, seen: str | None = None, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True}
     client = shopify(creds)
+    if not refresh(client, db.get_config(), product_id):
+        return {"ok": True}
+    now = db.get_product_detail(product_id)["updated_at"]
+    if seen and now != seen:
+        return {"ok": False, "changed": now}
     try:
         client.delete_product(product_id)
     except RuntimeError as e:
@@ -248,10 +267,15 @@ def delete_product(product_id: str, creds: dict = Depends(get_creds)):
 
 
 @router.delete("/{product_id}/variants/{variant_id}")
-def delete_variant(product_id: str, variant_id: str, creds: dict = Depends(get_creds)):
+def delete_variant(product_id: str, variant_id: str, seen: str | None = None, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True}
     client = shopify(creds)
+    if not refresh(client, db.get_config(), product_id):
+        return {"ok": True}
+    now = db.get_product_detail(product_id)["updated_at"]
+    if seen and now != seen:
+        return {"ok": False, "changed": now}
     try:
         client.delete_variant(product_id, variant_id)
     except RuntimeError as e:
@@ -379,8 +403,23 @@ def update_product_fields(product_id: str, body: ProductUpdate, creds: dict = De
     all_vs = [v.model_dump(exclude_unset=True) for v in body.variants]
     new_vs = [v for v in all_vs if not v.get("id")]
     vs = [v for v in all_vs if v.get("id")]
-    client = shopify(creds)
-    cfg = db.get_config()
+    client, cfg = shopify(creds), db.get_config()
+    changes: list = []
+    old = db.get_product_detail(product_id)
+    found = refresh(client, cfg, product_id)
+    if found:
+        changes = diff(old, db.get_product_detail(product_id))
+    exists, conflicts = guard_edit(product_id, body.base or old or {}, p, vs, body.resolutions)
+    if exists:
+        for v in list(new_vs):
+            ok, c = dup_variant(product_id, v, body.resolutions)
+            conflicts += [c] if c else []
+            if not ok or v.get("id"):
+                new_vs.remove(v)
+            if ok and v.get("id"):
+                vs.append(v)
+    if conflicts or not exists:
+        return {"ok": not conflicts, "skipped": not conflicts, "conflicts": conflicts, "changes": changes}
     try:
         if "category" in p:
             p["category_id"], p["category_name"] = _cat(client, p.pop("category"))
@@ -411,4 +450,4 @@ def update_product_fields(product_id: str, body: ProductUpdate, creds: dict = De
         if v.get("upc"):
             db.drop_from_match_cache(v["id"])
     sync_after_push(creds)
-    return {"ok": True}
+    return {"ok": True, "changes": changes}

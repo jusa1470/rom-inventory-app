@@ -237,6 +237,9 @@ export class MissingPage {
   async _load() {
     const body = this.c.querySelector("#x-body");
     const req = ++this._request;
+    body.innerHTML = '<tr><td colspan="5" class="empty-cell"><span class="spinner"></span> Loading…</td></tr>';
+    for (const id of ["#x-pager-top", "#x-pager-bottom"])
+      this.c.querySelector(id).style.opacity = "0.4";
     try {
       const p = new URLSearchParams({ kind: this.kind, page: String(this.page) });
       if (this.q) p.set("q", this.q);
@@ -270,8 +273,11 @@ export class MissingPage {
       this.c.querySelector("#x-all").checked =
       data.items.length > 0 && data.items.every(r => this._isSel(k(r.kind, r.id)));
       this._selbar();
-      for (const id of ["#x-pager-top", "#x-pager-bottom"])
-        buildPager(this.c.querySelector(id), data, pg => { this.page = pg; this._load(); });
+      for (const id of ["#x-pager-top", "#x-pager-bottom"]) {
+        const el = this.c.querySelector(id);
+        buildPager(el, data, pg => { this.page = pg; this._load(); });
+        el.style.opacity = "";
+      }
     } catch (e) {
       if (req === this._request && body.isConnected)
         body.innerHTML = `<tr><td colspan="5" class="empty-cell">${esc(e.message)}</td></tr>`;
@@ -367,7 +373,7 @@ export class MissingPage {
           const chunks = Array.from({ length: Math.ceil(keys.length / 25) },
             (_, i) => keys.slice(i * 25, i * 25 + 25));
           const { results, errors, dry } = await pushEach(b, chunks,
-            g => API.post("/api/missing/queue/push?sync=false", { keys: g }));
+            (g, resolutions) => API.post("/api/missing/queue/push?sync=false", { keys: g, resolutions }));
           const pushed = results.reduce((n, r) => n + r.pushed, 0);
           pushToast({ errors, dry }, `Pushed ${pushed}`);
           if (dry) return load();

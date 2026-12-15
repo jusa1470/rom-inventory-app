@@ -5,8 +5,10 @@ from pydantic import BaseModel
 from app import db
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
+from app.db.missing import current
 from app.routes.sync_api import sync_after_push
 from app.routes.common import discogs, shopify
+from app.services.conflicts import check, gone, refresh
 
 router = APIRouter(prefix="/api/missing", tags=["missing"], dependencies=[Depends(require_session)])
 Kind = Literal["products", "variants"]
@@ -25,6 +27,7 @@ class Items(BaseModel):
 
 class Push(BaseModel):
     keys: list[str] | None = None
+    resolutions: dict[str, dict] = {}
 
 
 class StageAll(BaseModel):
@@ -64,17 +67,17 @@ def queue_remove(body: Items):
     return {"ok": True}
 
 
-def _do_product(client, cfg, cats, pid, f):
+def _do_product(client, cfg, cats, pid, f, force=()):
     f = {k: v.strip() for k, v in f.items() if (v or "").strip()}
     price, cost, weight, image = (f.pop(k, None) for k in ("price", "cost", "weight", "image"))
     vs = []
     for v in db.get_product_detail(pid)["variants"]:
         d = {}
-        if price and float(v["price"] or 0) <= 0:
+        if price and ("price" in force or float(v["price"] or 0) <= 0):
             d["price"] = price
-        if cost and float(v["cost"] or 0) <= 0:
+        if cost and ("cost" in force or float(v["cost"] or 0) <= 0):
             d["cost"] = cost
-        if weight and (float(v["weight"] or 0) <= 0 or not v["weight_unit"]):
+        if weight and ("weight" in force or float(v["weight"] or 0) <= 0 or not v["weight_unit"]):
             d["weight"] = float(weight)
         if d:
             vs.append({"id": v["variant_id"], **d})
@@ -125,9 +128,33 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
     client = shopify(creds)
     cats: dict = {}
     prods, vby = [], {}
+    conflicts, live, force, early, changes = [], {}, {}, [], []
     for r in db.mq_list():
         if body.keys is not None and f"{r['kind']}|{r['id']}" not in body.keys:
             continue
+        pid, key = r["product_id"], {k: r[k] for k in ("kind", "id", "field")}
+        cid = f"missing|{r['kind']}|{r['id']}|{r['field']}"
+        label = f"{r['title']}: {r['field']}"
+        try:
+            if pid and pid not in live:
+                live[pid] = refresh(client, cfg, pid, changes)
+        except Exception as e:
+            early.append(f"{label}: {e}")
+            continue
+        now = current(r["kind"], r["id"], r["field"]) if live.get(pid) else None
+        if now is None:
+            act, c = gone(cid, label, body.resolutions)
+        else:
+            act, val, c = check(cid, label, r["base"], now, r["value"], body.resolutions,
+                                r["field"] in ("tags", "genres"))
+        conflicts += [c] if c else []
+        if act == "drop":
+            db.mq_remove([key])
+        if act != "write":
+            continue
+        r["value"] = val
+        if body.resolutions.get(cid, {}).get("choice") in ("mine", "edit"):
+            force.setdefault(r["id"], set()).add(r["field"])
         if r["kind"] == "products":
             prods.append(r)
         else:
@@ -139,7 +166,7 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
     def run(t):
         try:
             if t[0] == "p":
-                return t, _do_product(client, cfg, cats, t[1], t[2]), None
+                return t, _do_product(client, cfg, cats, t[1], t[2], force.get(t[1], ())), None
             return t, _do_variants(client, cfg, t[1], t[2]), None
         except Exception as e:
             return t, None, e
@@ -150,7 +177,7 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
     pg = {i: f for i, f in pg.items() if i not in gen}
     tasks = [("p", i, f) for i, f in pg.items()]
     tasks += [("v", pid, list(d.items())) for pid, d in vby.items()]
-    pushed, errors = 0, []
+    pushed, errors = 0, early
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(run, tasks))
     for t, res, err in results:
@@ -159,30 +186,30 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
             continue
         if t[0] == "p":
             db.update_local(t[1], res, [])
-            db.mq_remove([{"kind": "products", "id": t[1]}])
+            db.mq_remove([{"kind": "products", "id": t[1], "field": x} for x in t[2]])
             pushed += 1
         else:
             vs, errs = res
             if vs:
                 db.update_local(t[1], {}, vs)
             errors += [f"{i}: {e}" for i, e in errs.items()]
-            for id_, _ in t[2]:
+            for id_, fields in t[2]:
                 if id_ in errs:
                     continue
-                db.mq_remove([{"kind": "variants", "id": id_}])
+                db.mq_remove([{"kind": "variants", "id": id_, "field": x} for x in fields])
                 pushed += 1
     if gen:
         try:
             client.set_product_genres(gen, cfg)
             for i, g in gen.items():
                 db.update_local(i, {"genres": g}, [])
-                db.mq_remove([{"kind": "products", "id": i}])
+                db.mq_remove([{"kind": "products", "id": i, "field": "genres"}])
             pushed += len(gen)
         except Exception as e:
             errors.append(f"genres batch: {e}")
     if sync and pushed:
         sync_after_push(creds)
-    return {"ok": not errors, "pushed": pushed, "errors": errors}
+    return {"ok": not errors, "pushed": pushed, "errors": errors, "conflicts": conflicts, "changes": changes}
 
 
 @router.post("/stage-all")

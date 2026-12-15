@@ -4,6 +4,7 @@ import time
 
 from app import config, db
 from app.jobs.tracker import final_status, is_cancelled, update
+from app.services.conflicts import flag_deleted, save_synced
 from app.shopify import ShopifyClient
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -56,7 +57,7 @@ def _sync(job_id: str, store: str, token: str, full: bool) -> dict:
         if is_cancelled(job_id):
             break
         try:
-            db.save_shopify_product(node)
+            save_synced(node)
             synced += 1
         except Exception:
             errors += 1
@@ -72,6 +73,7 @@ def _sync(job_id: str, store: str, token: str, full: bool) -> dict:
     if status == "done":
         db.upsert_config(last_shopify_sync=started)
         if full:
+            flag_deleted(started_db)
             removed = db.delete_products_not_synced_since(started_db)
             logger.info("Removed %d products deleted in Shopify", removed)
 

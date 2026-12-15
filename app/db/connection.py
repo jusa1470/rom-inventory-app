@@ -7,6 +7,24 @@ from app import config
 
 _local = threading.local()
 
+DUMP_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS discogs_dump ("
+    "title_norm TEXT NOT NULL, artist_norm TEXT NOT NULL, "
+    "master_id INTEGER NOT NULL, genres TEXT NOT NULL, "
+    "PRIMARY KEY (title_norm, artist_norm, master_id)) WITHOUT ROWID")
+_dlocal = threading.local()
+
+
+def get_dump_conn() -> sqlite3.Connection:
+    if not getattr(_dlocal, "conn", None):
+        c = sqlite3.connect(config.DISCOGS_DB_PATH, check_same_thread=False)
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("PRAGMA synchronous=OFF")
+        c.execute(DUMP_SCHEMA)
+        c.commit()
+        _dlocal.conn = c
+    return _dlocal.conn
+
 
 def _make_conn() -> sqlite3.Connection:
     conn: sqlite3.Connection = sqlite3.connect(config.DB_PATH, check_same_thread=False)

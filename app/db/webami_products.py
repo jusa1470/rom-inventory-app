@@ -4,8 +4,9 @@ from difflib import SequenceMatcher
 from app import config, db
 from app.db.artists import alias_map, canon, key
 from app.db.connection import get_conn, rows, transaction
+from app.db.flags import _ins
 from app.rules import media_sql, used_sql
-from app.webami.webami_classify import kw_eval, suggest_parts
+from app.webami.webami_classify import kw_eval, suggest_parts, variant_title
 from app.webami.webami_helper import (
     _COLS, fingerprint, format_ok, norm, simplify, tokens)
 
@@ -55,17 +56,17 @@ def match_score(p: dict, w: dict) -> tuple[float, bool]:
 
 # ── order item resolution / product storage ──────────────────────────
 
-def get_unresolved_items() -> list[dict]:
-    return rows(get_conn().execute(
-        "SELECT upc, sku, href, title, artist, format, price FROM webami_order_items "
-        "WHERE product_id IS NULL GROUP BY COALESCE(upc, sku, href) "
-        "UNION ALL "
-        "SELECT p.upc, p.sku, p.href, p.title, p.artist, p.product_type AS format, p.price "
-        "FROM webami_products p WHERE p.stale=1").fetchall())
+def get_unresolved_items(include_stale: bool = False) -> list[dict]:
+    sql = ("SELECT upc, sku, href, title, artist, format, price FROM webami_order_items "
+           "WHERE product_id IS NULL GROUP BY COALESCE(upc, sku, href)")
+    if include_stale:
+        sql += (" UNION ALL "
+                "SELECT p.upc, p.sku, p.href, p.title, p.artist, p.product_type AS format, p.price "
+                "FROM webami_products p WHERE p.stale=1")
+    return rows(get_conn().execute(sql).fetchall())
 
 
-def save_webami_product(data: dict, extra_ids=(), update: bool = True,
-                        use_fingerprint: bool = False) -> int:
+def save_webami_product(data: dict, extra_ids=(), update: bool = True) -> int:
     """Find (by wmsid/upc/sku alias, then fingerprint if allowed) or create the product;
     record all ids as aliases and link matching order items."""
     ids = [("wmsid", data.get("wmsid")), ("upc", data.get("upc")),
@@ -73,24 +74,35 @@ def save_webami_product(data: dict, extra_ids=(), update: bool = True,
     ids = [(k, v) for k, v in ids if v]
     fp = fingerprint(data)
     with transaction() as conn:
-        pid = None
+        hits = []
         for kind, val in ids:
             r = conn.execute(
                 "SELECT product_id FROM webami_product_ids WHERE kind=? AND value=?",
                 (kind, val)).fetchone()
-            if r:
-                pid = r[0]
-                break
-        if pid is None and use_fingerprint:
-            r = conn.execute(
-                "SELECT id FROM webami_products WHERE fingerprint=?", (fp,)).fetchone()
-            pid = r[0] if r else None
+            if r and r[0] not in hits:
+                hits.append(r[0])
+        pid = hits[0] if hits else None
+        dup = None
+        if pid is None:
+            vt = lambda w: variant_title(suggest_parts(w))
+            mine = vt(data)
+            dup = next((dict(r) for r in conn.execute(
+                "SELECT * FROM webami_products WHERE fingerprint=?", (fp,))
+                if vt(dict(r)) == mine), None)
+            if dup and not (data.get("upc") and dup["upc"]):
+                pid, dup = dup["id"], None
+        if len(hits) > 1:
+            _ins(conn, "webami_ids", "|".join(map(str, hits)),
+                 f"{data.get('title')}: IDs match {len(hits)} products")
         if pid is None:
             cur = conn.execute(
                 f"INSERT INTO webami_products (fingerprint, {', '.join(_COLS)}) "
                 f"VALUES (?{', ?' * len(_COLS)})",
                 [fp, *[data.get(c) for c in _COLS]])
             pid = cur.lastrowid
+            if dup:
+                _ins(conn, "webami_dup", f"{pid}|{dup['id']}",
+                     f"{data.get('title')}: UPC {data.get('upc')} vs {dup['upc']}")
         elif update:
             vals = {c: data[c] for c in _COLS if data.get(c) is not None}
             if vals:
@@ -369,3 +381,10 @@ def fuzzy_webami(title: str, vendor: str = "", type: str = "", limit: int = 8) -
         w["canon_artist"] = canon(w["artist"], amap)
     decorate_candidates("", out)
     return out
+
+
+def merge_webami(keep: int, drop: int) -> None:
+    with transaction() as c:
+        c.execute("UPDATE OR IGNORE webami_product_ids SET product_id=? WHERE product_id=?", (keep, drop))
+        c.execute("UPDATE webami_order_items SET product_id=? WHERE product_id=?", (keep, drop))
+        c.execute("DELETE FROM webami_products WHERE id=?", (drop,))

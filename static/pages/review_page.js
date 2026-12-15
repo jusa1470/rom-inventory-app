@@ -235,7 +235,9 @@ export class ReviewPage {
     const cost_keys = chosen.filter(x => diff(x) && this.on.has(k(x))).map(k);
     const title_keys = chosen.filter(x => tdiff(x) && !this.toff.has(k(x))).map(k);
     const { results, errors, dry } = await pushEach(this.c.querySelector('#rv-push'), chosen.map(k),
-      key => API.post('/api/orders/queue/push?sync=false', { keys: [key], cost_keys, title_keys }));
+      (key, resolutions) => API.post('/api/orders/queue/push?sync=false', 
+        { keys: [key], cost_keys, title_keys, resolutions, bases: { [key]: this.items.find(x => k(x) === key).plan } })
+    );
     const sum = f => results.reduce((t, r) => t + r[f], 0);
     const msg = `Updated ${sum('updated')}, new variants ${sum('variants')}, new products ${sum('created')}`;
     pushToast({ errors, dry }, msg);

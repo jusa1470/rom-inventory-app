@@ -1,4 +1,5 @@
 import { API } from '../api.js';
+import { withConflicts } from '../components/conflicts.js';
 import { Dialog } from '../components/dialog.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
@@ -46,8 +47,10 @@ export class ProductConflict {
         const h = await Dialog.prompt("New handle for this product:", `${product.handle}-2`);
         if (!h) return this._openEdit(p);
         try {
-          await API.put(`/api/products/${encodeURIComponent(p.product_id)}`,
-            { product: { ...product, handle: h.trim() }, variants });
+          await withConflicts(resolutions => API.put(
+            `/api/products/${encodeURIComponent(p.product_id)}`,
+            { product: { ...product, handle: h.trim() }, variants, resolutions, base: p }
+          ));
           Modal.close();
           Toast.success("Saved as new product");
           this._load();
@@ -96,8 +99,10 @@ export class ProductConflict {
         <div id="tv-note" class="muted" style="margin-top:8px"></div>`;
       const finish = async (vs) => {
         try {
-          await API.put(`/api/products/${encodeURIComponent(ex.product_id)}`,
-            { product: prod, variants: vs });
+          await withConflicts(resolutions => API.put(
+            `/api/products/${encodeURIComponent(ex.product_id)}`, 
+            { product: prod, variants: vs, resolutions, base: ex })
+          );
           await API.delete(`/api/products/${encodeURIComponent(p.product_id)}`);
           const fresh = await API.get(`/api/products/${encodeURIComponent(ex.product_id)}`);
           Modal.close();

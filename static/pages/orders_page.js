@@ -1,4 +1,5 @@
 import { API } from '../api.js';
+import { withConflicts } from '../components/conflicts.js';
 import { Dialog } from '../components/dialog.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
@@ -346,7 +347,7 @@ export class OrdersPage {
     body.querySelectorAll('[data-undo]').forEach(b => b.addEventListener('click', async () => {
       if (!await Dialog.confirm('Undo this receipt? Inventory will be reduced.', { danger: true })) return;
       try {
-        const r = await API.post(`/api/orders/receipts/${b.dataset.undo}/undo`);
+        const r = await withConflicts(resolutions => API.post(`/api/orders/receipts/${b.dataset.undo}/undo`, { resolutions }))
         if (r.dry_run) return Toast.warning('Test mode: nothing written');
         Toast.success('Receipt undone');
         Modal.close();

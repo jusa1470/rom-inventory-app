@@ -1,4 +1,5 @@
 import { API } from "../api.js";
+import { withConflicts } from "../components/conflicts.js";
 import { Modal } from "../components/modal.js";
 import { Toast } from "../components/toast.js";
 import { WEBAMI_URL, buildPager, debounce, esc, Fmt, thumb, truncCell, variantTitle, errorMessage } from "../util.js";
@@ -133,7 +134,7 @@ export class MatchesPage {
         );
       const pickArtist = async (alias, canonical) => {
         try {
-          await API.post("/api/artists", { alias, canonical });
+          if (!await withConflicts(resolutions => API.post("/api/artists", { alias, canonical, resolutions }))) return;
           Toast.success("Artist saved");
           this._load();
         } catch (e) {
@@ -177,9 +178,11 @@ export class MatchesPage {
     if (title && title !== p.title) product.title = title;
     if (vendor && vendor !== p.vendor) product.vendor = vendor;
     try {
-      const res = await API.put(
-        `/api/products/${encodeURIComponent(p.product_id)}`,
-        { product, variants },
+      const res = await withConflicts(resolutions => API.put(
+        `/api/products/${encodeURIComponent(p.product_id)}`, 
+        { product, variants, resolutions, base: 
+          { title: p.title, vendor: p.vendor, variants: [{ variant_id: p.variant_id, title: p.variant_title, upc: '' }] } 
+        })
       );
       Modal.close();
       res.dry_run

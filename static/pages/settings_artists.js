@@ -1,4 +1,5 @@
 import { API } from '../api.js';
+import { withConflicts } from '../components/conflicts.js';
 import { Modal } from '../components/modal.js';
 import { pushEach, pushToast } from '../components/push.js';
 import { Toast } from '../components/toast.js';
@@ -33,7 +34,7 @@ async function openChanges() {
             const ids = [...body.querySelectorAll('[data-id]:checked')].map(c => /** @type {HTMLButtonElement} */ (c).dataset.id);
             if (!ids.length) return;
             const { results, errors, dry } = await pushEach(btn, ids,
-              id => API.post('/api/artists/apply?sync=false', { product_ids: [id] }));
+              (id, resolutions) => API.post('/api/artists/apply?sync=false', { product_ids: [id], resolutions }));
             const updated = results.reduce((n, r) => n + r.updated, 0);
             Modal.close();
             pushToast({ errors, dry }, `Updated ${updated} products`);
@@ -72,7 +73,7 @@ async function openMismatches(onChange) {
     };
     const add = async (i, alias, canonical) => {
       try {
-        await API.post('/api/artists', { alias, canonical });
+        if (!await withConflicts(resolutions => API.post('/api/artists', { alias, canonical, resolutions }))) return;
         items.splice(i, 1);
         rows();
         onChange();
@@ -153,10 +154,11 @@ export function mountArtistCard(body) {
           }</tbody></table></div>`;
       const add = async () => {
         try {
-          await API.post("/api/artists", {
+          if (!await withConflicts(resolutions => API.post("/api/artists", { 
             alias: /** @type {HTMLInputElement} */ (card.querySelector("[name=alias]")).value,
             canonical: /** @type {HTMLInputElement} */ (card.querySelector("[name=canonical]")).value,
-          });
+            resolutions
+          }))) return;
           draw();
         } catch (e) {
           Toast.error(e.message);

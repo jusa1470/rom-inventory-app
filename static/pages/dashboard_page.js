@@ -40,6 +40,7 @@ export class DashboardPage {
 
   destroy() {
     this._destroyed = true;
+    clearInterval(this._poll);
   }
 
   async render(container) {
@@ -104,6 +105,8 @@ export class DashboardPage {
 
     await Promise.all([this._loadStats(), this._loadLog()]);
     SYNCS.filter(s => !s.hidden).forEach(s => this._resumeRunning(s));
+    this._poll = setInterval(() => SYNCS.filter(s => !s.hidden && !this._jobs[s.key])
+      .forEach(s => this._resumeRunning(s)), 1500);
   }
 
   _setRunning(s, running) {
@@ -162,7 +165,7 @@ export class DashboardPage {
     try {
       const { jobs } = await API.get('/api/sync/running');
       const job = jobs.find(j => j.name === s.name || (s.key === 'webami' && j.name === 'WebAMI Products'));
-      if (job && !this._destroyed) await this._follow(s, job.id);
+      if (job && !this._destroyed && !this._jobs[s.key]) await this._follow(s, job.id);
     } catch (_) { /* non-critical */ }
   }
 

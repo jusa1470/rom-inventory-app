@@ -61,8 +61,17 @@ def _check(job_id, base_url, username, password) -> dict:
             v = futs[fut]
             try:
                 r = fut.result()
-                db.save_price_check(v["variant_id"], v["upc"], **r)
-                review += r["status"] == "review"
+                old = db.get_conn().execute(
+                    "SELECT status, wm_upc FROM price_checks WHERE variant_id=?",
+                    (v["variant_id"],)).fetchone()
+                if (old and old["status"] == "ok" and old["wm_upc"] not in (None, v["upc"])
+                        and r.get("wm_upc") != old["wm_upc"]):
+                    db.flag("price_manual", v["variant_id"],
+                            f"{v['title']}: manual UPC {old['wm_upc']} kept; new check {r['status']} "
+                            f"{r.get('wm_upc') or r.get('suggest_upc') or ''}")
+                else:
+                    db.save_price_check(v["variant_id"], v["upc"], **r)
+                    review += r["status"] == "review"
             except Exception:
                 errors += 1
                 logger.exception("Price check failed for %s", v["variant_id"])

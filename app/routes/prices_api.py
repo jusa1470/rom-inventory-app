@@ -5,6 +5,7 @@ from app import db
 from app.auth import get_creds, require_session
 from app.routes.sync_api import sync_after_push
 from app.routes.common import shopify, webami
+from app.services.conflicts import check, gone, refresh
 
 
 router = APIRouter(
@@ -20,6 +21,10 @@ def _f(title: str | None = None, vendor: str | None = None, type: str | None = N
 
 class Ids(BaseModel):
     variant_ids: list[str]
+
+
+class PushIds(Ids):
+    resolutions: dict[str, dict] = {}
 
 
 class PriceIn(BaseModel):
@@ -82,7 +87,7 @@ def queue_set(variant_id: str, body: PriceIn):
 
 
 @router.post("/queue/push")
-def queue_push(body: Ids | None = None, sync: bool = True, creds: dict = Depends(get_creds)):
+def queue_push(body: PushIds | None = None, sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True, "pushed": 0, "errors": []}
     cfg = db.get_config()
@@ -91,18 +96,41 @@ def queue_push(body: Ids | None = None, sync: bool = True, creds: dict = Depends
     for r in db.list_price_queue():
         if body is None or r["variant_id"] in body.variant_ids:
             by.setdefault(r["product_id"], []).append(r)
-    pushed, errors = 0, []
+    res = body.resolutions if body else {}
+    pushed, errors, conflicts, changes = 0, [], [], []
     for pid, items in by.items():
-        vs = [{"id": r["variant_id"], "price": f"{r['new_price']:.2f}",
-               "cost": f"{r['new_cost']:.2f}"} for r in items]
         try:
-            client.update_variants(pid, vs, cfg)
+            found = refresh(client, cfg, pid, changes)
+            live = {v["variant_id"]: v for v in db.get_product_detail(pid)["variants"]} if found else {}
+            vs, done = [], []
+            for r in items:
+                vid = r["variant_id"]
+                label = f"{r['title']} — {r['variant_title']}"
+                if vid not in live:
+                    act, c = gone(f"price|{vid}", label, res)
+                    conflicts += [c] if c else []
+                    done += [vid] if act == "drop" else []
+                    continue
+                u, hold = {"id": vid}, False
+                for f in ("price", "cost"):
+                    act, val, c = check(f"price|{vid}|{f}", f"{label}: {f}", r[f"base_{f}"],
+                                        live[vid][f], f"{r['new_' + f]:.2f}", res)
+                    conflicts += [c] if c else []
+                    hold |= act == "skip"
+                    if act == "write":
+                        u[f] = val
+                if not hold:
+                    done.append(vid)
+                    if len(u) > 1:
+                        vs.append(u)
+            if vs:
+                client.update_variants(pid, vs, cfg)
+                db.update_local(pid, {}, vs)
         except Exception as e:
             errors.append(f"{items[0]['title']}: {e}")
             continue
-        db.update_local(pid, {}, vs)
-        db.price_queue_remove([r["variant_id"] for r in items])
-        pushed += len(items)
+        db.price_queue_remove(done)
+        pushed += len(vs)
     if sync and pushed:
         sync_after_push(creds)
-    return {"ok": not errors, "pushed": pushed, "errors": errors}
+    return {"ok": not errors, "pushed": pushed, "errors": errors, "conflicts": conflicts, "changes": changes}

@@ -1,4 +1,5 @@
 from app.db.connection import get_conn, row, rows, transaction
+from app.db.flags import _ins
 
 
 _ITEM_SORT = {
@@ -40,6 +41,19 @@ def save_order(order: dict, items: list[dict]) -> None:
             "UPDATE webami_products SET stale=1 WHERE id IN ("
             "SELECT product_id FROM webami_order_items WHERE order_guid=? AND product_id IS NOT NULL)",
             (order["guid"],))
+        conn.execute("DELETE FROM conflict_flags WHERE kind='order' AND dismissed=0 AND ref LIKE ?",
+                     (order["guid"] + "|%",))
+        need = {u: q for u, q in conn.execute(
+            "SELECT upc, SUM(qty) FROM (SELECT upc, qty FROM receipts WHERE order_guid=? AND reversed_at IS NULL "
+            "UNION ALL SELECT upc, qty FROM receipt_queue WHERE order_guid=?) GROUP BY upc",
+            (order["guid"],) * 2)}
+        have = {}
+        for i in items:
+            have[i["upc"]] = have.get(i["upc"], 0) + i["quantity"]
+        for u, q in need.items():
+            if have.get(u, 0) < q:
+                _ins(conn, "order", f"{order['guid']}|{u}",
+                     f"Order {order['number']} {u}: now {have.get(u, 0)}, received/queued {q}")
 
 
 def list_webami_orders(search: str = "", page: int = 1, per_page: int = 50, status: str = "") -> dict:

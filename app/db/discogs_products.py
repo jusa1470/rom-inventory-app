@@ -1,7 +1,7 @@
 from time import monotonic
 
 from app.db.artists import canon
-from app.db.connection import transaction
+from app.db.connection import get_dump_conn, transaction
 from app.discogs.discogs_client import DiscogsRateLimit
 from app.webami.webami_helper import norm, simplify
 
@@ -60,16 +60,14 @@ def _mark_miss(title, artist) -> None:
             (norm(title), norm(artist)))
 
 def _dump_genres(title, artist):
-    with transaction() as conn:
-        r = conn.execute(
-            "SELECT genres FROM discogs_dump WHERE title_norm=? AND artist_norm=? "
-            "ORDER BY length(genres) DESC LIMIT 1",
-            (norm(title), norm(artist))).fetchone()
+    r = get_dump_conn().execute(
+        "SELECT genres FROM discogs_dump WHERE title_norm=? AND artist_norm=? "
+        "ORDER BY length(genres) DESC LIMIT 1",
+        (norm(title), norm(artist))).fetchone()
     return r[0] if r else None
 
 def dump_ready() -> bool:
-    with transaction() as conn:
-        return conn.execute("SELECT 1 FROM discogs_dump LIMIT 1").fetchone() is not None
+    return get_dump_conn().execute("SELECT 1 FROM discogs_dump LIMIT 1").fetchone() is not None
 
 def genres_for(w: dict, client=None) -> str:
     title = simplify(w.get("title"))

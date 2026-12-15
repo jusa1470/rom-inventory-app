@@ -1,4 +1,5 @@
 import { API } from '../api.js';
+import { delChecked, withConflicts } from '../components/conflicts.js';
 import { Dialog } from '../components/dialog.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
@@ -181,9 +182,9 @@ export class ProductDetail {
             product.title = title;
           }
           try {
-            const res = await API.put(
-              `/api/products/${encodeURIComponent(p.product_id)}`,
-              { product, variants },
+            const res = await withConflicts(resolutions => API.put(
+              `/api/products/${encodeURIComponent(p.product_id)}`, 
+              { product, variants, resolutions, base: p })
             );
             Modal.close();
             res.dry_run
@@ -217,9 +218,7 @@ export class ProductDetail {
           `Delete "${p.title}" and all its variants from Shopify? This cannot be undone.`,
           { ok: "Delete", danger: true })) return;
         try {
-          const res = await API.delete(
-            `/api/products/${encodeURIComponent(p.product_id)}`,
-          );
+          const res = await delChecked(`/api/products/${encodeURIComponent(p.product_id)}`, p.updated_at);
           Modal.close();
           res.dry_run
             ? Toast.warning("Test mode: nothing written")

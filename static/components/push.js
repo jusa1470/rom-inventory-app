@@ -1,5 +1,6 @@
 import { API } from '../api.js';
 import { errorMessage } from '../util.js';
+import { resolveConflicts } from './conflicts.js';
 import { Toast } from './toast.js';
 
 export function pushToast({ errors, dry }, message) {
@@ -15,15 +16,28 @@ export async function pushEach(btn, groups, push) {
   let dry = false;
   btn.disabled = true;
   btn.classList.add('busy');
-  for (const [i, group] of groups.entries()) {
-    btn.textContent = `Pushing ${i + 1} of ${groups.length}…`;
-    try {
-      const r = await push(group);
-      if (r.dry_run) { dry = true; break; }
-      results.push(r);
-      errors.push(...r.errors);
-    } catch (e) { errors.push(errorMessage(e)); }
+  let todo = groups, resolutions = {};
+  const changes = [];
+  while (todo.length && !dry) {
+    const again = [], conflicts = [];
+    for (const [i, group] of todo.entries()) {
+      btn.textContent = `Pushing ${i + 1} of ${todo.length}…`;
+      try {
+        const r = await push(group, resolutions);
+        if (r.dry_run) { dry = true; break; }
+        results.push(r);
+        changes.push(...(r.changes || []));
+        errors.push(...r.errors);
+        if (r.conflicts?.length) { again.push(group); conflicts.push(...r.conflicts); }
+      } catch (e) { errors.push(errorMessage(e)); }
+    }
+    if (!conflicts.length) break;
+    const picked = await resolveConflicts(conflicts, changes.splice(0));
+    if (!picked) break;
+    resolutions = { ...resolutions, ...picked };
+    todo = again;
   }
+  if (changes.length) await resolveConflicts([], changes);
   if (results.length) await API.post('/api/sync/shopify').catch(() => {});
   btn.disabled = false;
   btn.classList.remove('busy');

@@ -6,7 +6,9 @@ from pydantic import BaseModel
 from app import db
 from app.auth import get_creds, require_session
 from app.routes.sync_api import sync_after_push
-from app.services.receiving import _apply, _left, _plan, _view, _wp
+from app.services.conflicts import ask, dup_variant, guard_receipt, refresh
+from app.services.conflicts import dup_new
+from app.services.receiving import _apply, _build, _left, _plan, _view, _wp
 from app.routes.common import discogs, shopify
 
 
@@ -32,6 +34,8 @@ class Push(BaseModel):
     cost_keys: list[str] = []
     title_keys: list[str] = []
     keys: list[str] | None = None
+    resolutions: dict[str, dict] = {}
+    bases: dict[str, dict] = {}
 
 
 class Keys(BaseModel):
@@ -131,7 +135,7 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
         return {"ok": True, "dry_run": True, "errors": []}
     client, cfg, dc = shopify(creds), db.get_config(), discogs(creds)
     updated = variants = created = 0
-    errors = []
+    errors, conflicts, changes, res_ = [], [], [], body.resolutions
     for r in db.rq_list():
         key = f"{r['order_guid']}|{r['upc']}"
         if body.keys is not None and key not in body.keys:
@@ -140,7 +144,31 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
             pl = _plan(r)
             cost = (r["wm_cost"] if key in body.cost_keys and r["wm_cost"] is not None
                     and pl["action"] in ("update", "map") else None)
-            res = _apply(client, cfg, r, pl, cost, key in body.title_keys, dc)
+            state, pl, cost, titles, found = guard_receipt(
+                client, cfg, r, pl, body.bases.get(key, {}), cost, key in body.title_keys, res_, changes)
+            conflicts += found
+            if state == "push" and pl["action"] in ("new", "variant"):
+                wp = _wp(r["order_guid"], r["upc"])
+                if wp:
+                    p, nv = _build(wp, r["upc"], r["qty"], dc)
+                    pid = pl.get("product_id")
+                    if pl["action"] == "new":
+                        act, pid, c = dup_new(p, [nv], res_)
+                        conflicts += [c] if c else []
+                        state = "hold" if act == "skip" else state
+                        if act == "merge":
+                            pl = {"action": "variant", "product_id": pid}
+                    if state == "push" and pl["action"] == "variant":
+                        ok, c = dup_variant(pid, nv, res_)
+                        conflicts += [c] if c else []
+                        state = "push" if ok else "hold"
+                        if nv.get("id"):
+                            pl = {"action": "update", "variant_id": nv["id"]}
+            if state == "drop":
+                db.rq_set(r["order_guid"], r["upc"], 0)
+            if state != "push":
+                continue
+            res = _apply(client, cfg, r, pl, cost, titles, dc)
         except Exception as e:
             errors.append(f"{r['upc']}: {e}")
             continue
@@ -151,17 +179,27 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
     if sync and (updated or variants or created):
         sync_after_push(creds)
     return {"ok": not errors, "updated": updated, "variants": variants,
-            "created": created, "errors": errors}
+            "created": created, "errors": errors, "conflicts": conflicts, "changes": changes}
 
 
 @router.post("/receipts/{rid}/undo")
-def undo_receipt(rid: int, creds: dict = Depends(get_creds)):
+def undo_receipt(rid: int, body: dict | None = None, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True}
     r = db.get_receipt(rid)
     if not r or r["reversed_at"]:
         raise HTTPException(404, "Receipt not found or already undone")
     v = db.get_variant(r["variant_id"]) if r["variant_id"] else None
+    if v:
+        client, cfg = shopify(creds), db.get_config()
+        refresh(client, cfg, v["product_id"])
+        v = db.get_variant(r["variant_id"])
+    if v and (v["inventory_quantity"] or 0) < r["qty"]:
+        cid, res = f"undo|{rid}", (body or {}).get("resolutions", {})
+        if cid not in res:
+            return {"ok": False, "conflicts": [ask(cid, "Stock below receipt qty; set to 0?", ["skip", "mine"], str(v["inventory_quantity"]), "0")]}
+        if res[cid]["choice"] != "mine":
+            return {"ok": True, "skipped": True}
     if v:
         client, cfg = shopify(creds), db.get_config()
         vs = [{"id": v["variant_id"], "inventory_item_id": v["inventory_item_id"],

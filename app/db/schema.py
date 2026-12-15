@@ -174,7 +174,9 @@ MIGRATIONS: list[str] = [
     );
     CREATE TABLE IF NOT EXISTS price_queue (
         variant_id TEXT PRIMARY KEY,
-        new_price  REAL NOT NULL
+        new_price  REAL NOT NULL,
+        base_price TEXT,
+        base_cost  TEXT
     );
     CREATE TABLE IF NOT EXISTS artist_aliases (
         alias_norm TEXT PRIMARY KEY,
@@ -206,10 +208,20 @@ MIGRATIONS: list[str] = [
     );
     CREATE TABLE IF NOT EXISTS missing_queue (
         kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT,
-        PRIMARY KEY (kind, id, field)
+        PRIMARY KEY (kind, id, field),
+        base TEXT
     );
     CREATE TABLE IF NOT EXISTS missing_review (
         kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id)
+    );
+    CREATE TABLE IF NOT EXISTS conflict_flags (
+        kind TEXT NOT NULL, 
+        ref TEXT NOT NULL, 
+        product_id TEXT, 
+        detail TEXT,
+        dismissed INTEGER DEFAULT 0, 
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (kind, ref)
     );
 
     CREATE INDEX IF NOT EXISTS idx_products_title       ON shopify_products(title);
@@ -220,6 +232,7 @@ MIGRATIONS: list[str] = [
     CREATE INDEX IF NOT EXISTS idx_webami_items_order   ON webami_order_items(order_guid);
     CREATE INDEX IF NOT EXISTS idx_webami_items_upc     ON webami_order_items(upc);
     CREATE INDEX IF NOT EXISTS idx_webami_products_fp   ON webami_products(fingerprint);
+    CREATE INDEX IF NOT EXISTS idx_webami_products_upc  ON webami_products(upc);
     CREATE INDEX IF NOT EXISTS idx_webami_ids_product   ON webami_product_ids(product_id);
     CREATE INDEX IF NOT EXISTS idx_webami_items_prod    ON webami_order_items(product_id);
     CREATE INDEX IF NOT EXISTS idx_price_checks_status  ON price_checks(status);

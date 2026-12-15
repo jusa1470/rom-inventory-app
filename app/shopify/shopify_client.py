@@ -34,6 +34,7 @@ from app.shopify.queries import (
     bulk_products_query,
     Q_LOCATIONS,
     Q_PRODUCTS_COUNT,
+    product_query,
 )
 
 logger: logging.Logger = logging.getLogger(__name__)
@@ -56,6 +57,10 @@ def _mfs(f: dict, entries: list, cfg: dict) -> list[dict]:
                 val = json.dumps(val)
             out.append({"namespace": cfg[ns_col], "key": cfg[key_col], "value": str(val)})
     return out
+
+
+def get_product(self, pid, cfg):
+    return self.gql(product_query(cfg), {"id": f"gid://shopify/Product/{pid}"}).get("product")
 
 
 class ShopifyClient:

@@ -277,7 +277,7 @@ class WebamiClient:
             rows = parse_order_list(self._get(
                 "/webami/submittedorders", {"Grid-page": page, "Grid-pageSize": size}))
             out += [r for r in rows if r["guid"] not in known or r["guid"] in redo]
-            if len(rows) < size:
+            if len(rows) < size or all(r["guid"] in known for r in rows):
                 return out
             page += 1
 

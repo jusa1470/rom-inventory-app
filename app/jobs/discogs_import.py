@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 import requests
 
 from app import db
-from app.db.connection import transaction
+from app.db.connection import DUMP_SCHEMA, get_dump_conn, transaction
 from app.jobs.tracker import final_status, is_cancelled, update
 from app.webami.webami_helper import norm, simplify
 
@@ -64,16 +64,20 @@ def run_discogs_import(job_id: str, path: str, download: bool = False) -> dict:
 
 
 def _flush(batch: list) -> None:
-    with transaction() as c:
-        c.executemany("INSERT INTO discogs_dump (master_id, title_norm, artist_norm, genres) "
-                      "VALUES (?,?,?,?)", batch)
+    c = get_dump_conn()
+    c.executemany("INSERT OR IGNORE INTO discogs_dump "
+                  "(master_id, title_norm, artist_norm, genres) VALUES (?,?,?,?)", batch)
+    c.commit()
 
 
 def _import(job_id: str, path: str) -> dict:
     update(job_id, unit="masters", message="Clearing old dump…")
-    with transaction() as c:
-        c.execute("DROP INDEX IF EXISTS idx_discogs_dump")
-        c.execute("DELETE FROM discogs_dump")
+    c = get_dump_conn()
+    c.execute("DROP TABLE IF EXISTS discogs_dump")
+    c.commit()
+    c.execute("VACUUM")
+    c.execute(DUMP_SCHEMA)
+    c.commit()
     batch, n, root = [], 0, None
     size = os.path.getsize(path)
     with open(path, "rb") as raw, gzip.open(raw, "rb") as f:
@@ -105,11 +109,6 @@ def _import(job_id: str, path: str) -> dict:
                        message=f"Imported {n:,} masters…")
     if batch:
         _flush(batch)
-    if not is_cancelled(job_id):
-        update(job_id, message="Building index…")
-        with transaction() as c:
-            c.execute("CREATE INDEX IF NOT EXISTS idx_discogs_dump "
-                      "ON discogs_dump(title_norm, artist_norm)")
     status = final_status(job_id, 0)
     db.log_sync("discogs_dump", status, f"synced:{n}")
     update(job_id, progress=n, total=n, message=f"{status.capitalize()} - {n:,} masters")

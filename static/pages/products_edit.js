@@ -8,6 +8,7 @@ import { bindChannels } from './products_edit_channels.js';
 import { collectEdit } from './products_edit_collect.js';
 import { bindRules } from './products_edit_rules.js';
 import { apply, applyPrefill, applyRaw, localFill } from './products_edit_fill.js';
+import { delChecked, withConflicts } from '../components/conflicts.js';
 
 /** @typedef {import("./products_types.js").ProductPageMethods} ProductPageMethods */
 
@@ -51,9 +52,7 @@ export class EditProduct {
         { danger: true }
       )) return;
       try {
-        const res = await API.delete(
-          `/api/products/${encodeURIComponent(p.product_id)}/variants/${encodeURIComponent(d.dataset.delv)}`,
-        );
+        const res = await delChecked(`/api/products/${encodeURIComponent(p.product_id)}/variants/${encodeURIComponent(d.dataset.delv)}`, p.updated_at);
         if (res.dry_run) return Toast.warning("Test mode: nothing written");
         d.closest("[data-vid]").remove();
         Toast.success("Variant deleted");
@@ -82,9 +81,9 @@ export class EditProduct {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span>Saving…';
     try {
-      const res = isNew
-        ? await API.post('/api/products', { product, variants })
-        : await API.put(`/api/products/${encodeURIComponent(p.product_id)}`, { product, variants });
+      const res = await withConflicts(resolutions => isNew 
+        ? API.post('/api/products', { product, variants, resolutions }) 
+        : API.put(`/api/products/${encodeURIComponent(p.product_id)}`, { product, variants, resolutions, base: p }))
       Modal.close();
       res.dry_run ? Toast.warning('Test mode: nothing written') : Toast.success('Saved to Shopify');
       this._load();
