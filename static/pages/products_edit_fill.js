@@ -1,6 +1,6 @@
 import { Toast } from '../components/toast.js';
 import { sellPrice } from '../util.js';
-import { makeHandle, toLb } from './products_utils.js';
+import { makeHandle, setCategory, toLb, updateHandle } from './products_utils.js';
 
 const field = (root, name) =>
   /** @type {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null} */ (
@@ -86,35 +86,18 @@ export function applyRaw(ctx, c, row) {
   const productType = pf("product_type");
   if (df.product_type && productType) productType.value = df.product_type;
 
-  const setCat = (name) => {
-    const sel = /** @type {HTMLSelectElement | null} */ (pf("category"));
-    const n = String(name || "").split(" > ").pop();
-    if (!sel || !n) return;
-    if (![...sel.options].some((o) => o.value === n)) sel.add(new Option(n, n));
-    sel.value = n;
-  };
-
-  if (df.category) setCat(df.category);
-
-  const category = pf("category");
+  const category = /** @type {HTMLSelectElement | null} */ (pf("category"));
+  if (df.category) setCategory(category, df.category);
   if (category && !category.value) {
     const k = cats.find((x) =>
       x.name === type?.value || x.product_type === productType?.value);
-    if (k) setCat(k.category);
+    if (k) setCategory(category, k.category);
   }
 
   const tags = pf("tags");
   if (df.tags && tags && !tags.value.trim()) tags.value = df.tags;
 
-  const handle = pf("handle");
-  if (handle) {
-    const h = makeHandle(
-      vendor?.value || "",
-      title?.value || "",
-      type?.value || productType?.value || ""
-    );
-    if (h) handle.value = h;
-  }
+  updateHandle(pf);
 
   if (c.price != null && !row.getAttribute("data-vid")) {
     const cost = field(row, "cost");
@@ -154,13 +137,7 @@ export function localFill(ctx, row, genres = "", parts = null) {
     const used = /- u$/i.test(title?.value.trim() || "");
     if (c.media) set(pr, "tags", `${used ? "Used" : "New"}, ${c.name}`);
 
-    const n = c.category.split(" > ").pop();
-    if (category && !category.value && n) {
-      if (![...category.options].some((o) => o.value === n)) {
-        category.add(new Option(n, n));
-      }
-      category.value = n;
-    }
+    if (category && !category.value) setCategory(category, c.category);
   }
 
   const put = (n, v) => {
@@ -191,14 +168,7 @@ export function localFill(ctx, row, genres = "", parts = null) {
   const cost = parseFloat(field(row, "cost")?.value || "");
   if (cost > 0) set(row, "price", sellPrice(cost));
 
-  const vendor = pf("vendor");
-  const handle = pf("handle");
-  const h = makeHandle(
-    vendor?.value || "",
-    title?.value || "",
-    type?.value || productType?.value || ""
-  );
-  if (h && handle) handle.value = h;
+  updateHandle(pf);
 }
 
 export function applyPrefill(ctx, prefill) {

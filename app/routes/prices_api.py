@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from app import db
 from app.auth import get_creds, require_session
 from app.routes.sync_api import sync_after_push
-from app.routes.common import shopify, webami
+from app.routes.common import dry_response, push_result, shopify, webami
 from app.services.conflicts import check, gone, refresh
 
 
@@ -89,7 +89,7 @@ def queue_set(variant_id: str, body: PriceIn):
 @router.post("/queue/push")
 def queue_push(body: PushIds | None = None, sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
-        return {"ok": True, "dry_run": True, "pushed": 0, "errors": []}
+        return dry_response(pushed=0)
     cfg = db.get_config()
     client = shopify(creds)
     by: dict[str, list[dict]] = {}
@@ -131,6 +131,4 @@ def queue_push(body: PushIds | None = None, sync: bool = True, creds: dict = Dep
             continue
         db.price_queue_remove(done)
         pushed += len(vs)
-    if sync and pushed:
-        sync_after_push(creds)
-    return {"ok": not errors, "pushed": pushed, "errors": errors, "conflicts": conflicts, "changes": changes}
+    return push_result(creds, sync, pushed, errors, conflicts, changes, pushed=pushed)

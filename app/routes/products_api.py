@@ -1,4 +1,3 @@
-import re as _re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,7 +10,7 @@ from app.db.webami_products import match_score
 from app.routes.common import discogs, shopify, webami
 from app.routes.sync_api import sync_after_push
 from app.services.conflicts import diff, dup_handle, dup_new, dup_variant, guard_edit, refresh
-from app.webami.webami_helper import WEBAMI_FMT, norm, to_lbs
+from app.webami.webami_helper import WEBAMI_FMT, inch_of, norm, to_lbs
 
 router = APIRouter(
     prefix="/api/products", tags=["products"], dependencies=[Depends(require_session)]
@@ -57,11 +56,6 @@ class ProductUpdate(BaseModel):
     resolutions: dict[str, dict] = {}
 
 
-def _inch(fmt: str | None) -> str | None:
-    m = _re.search(r'\b(\d+)\s*(?:"|”|in\b|-?inch)', fmt or "", _re.I)
-    return f"{m.group(1)}-inch" if m and "single" in (fmt or "").lower() else None
-
-
 def _defaults(typ: str) -> dict:
     c = config.category(typ) if typ else None
     if not c:
@@ -81,7 +75,7 @@ def _cat(client, name: str):
 def _prefill(w: dict, upc: str, dc=None) -> dict:
     s = db.suggest_parts(w)
     vendor = db.canon(w.get("artist") or w.get("vendor"))
-    inch = _inch(w.get("product_type"))
+    inch = inch_of(w.get("product_type"))
     typ = "Vinyl" if inch else config.type_for_format(w.get("product_type")) or ""
     cost = w.get("price")
     var = {
@@ -247,16 +241,21 @@ def create_product(body: ProductUpdate, creds: dict = Depends(get_creds)):
     return {"ok": True, "product_id": pid}
 
 
+def _guard_delete(client, product_id, seen):
+    """None if safe to delete, else the response to return."""
+    if not refresh(client, db.get_config(), product_id):
+        return {"ok": True}
+    now = db.get_product_detail(product_id)["updated_at"]
+    return {"ok": False, "changed": now} if seen and now != seen else None
+
+
 @router.delete("/{product_id}")
 def delete_product(product_id: str, seen: str | None = None, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True}
     client = shopify(creds)
-    if not refresh(client, db.get_config(), product_id):
-        return {"ok": True}
-    now = db.get_product_detail(product_id)["updated_at"]
-    if seen and now != seen:
-        return {"ok": False, "changed": now}
+    if (r := _guard_delete(client, product_id, seen)) is not None:
+        return r
     try:
         client.delete_product(product_id)
     except RuntimeError as e:
@@ -271,11 +270,8 @@ def delete_variant(product_id: str, variant_id: str, seen: str | None = None, cr
     if db.is_dry_run():
         return {"ok": True, "dry_run": True}
     client = shopify(creds)
-    if not refresh(client, db.get_config(), product_id):
-        return {"ok": True}
-    now = db.get_product_detail(product_id)["updated_at"]
-    if seen and now != seen:
-        return {"ok": False, "changed": now}
+    if (r := _guard_delete(client, product_id, seen)) is not None:
+        return r
     try:
         client.delete_variant(product_id, variant_id)
     except RuntimeError as e:

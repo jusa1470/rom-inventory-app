@@ -2,7 +2,7 @@ import { API } from "../api.js";
 import { Dialog } from "../components/dialog.js";
 import { pushEach, pushToast } from "../components/push.js";
 import { Toast } from "../components/toast.js";
-import { buildPager, debounce, esc, truncCell } from "../util.js";
+import { bindSearch, buildPager, debounce, dimPagers, drawPagers, esc, truncCell } from "../util.js";
 
 const FIELDS = {
   products: [["title", "Title"], ["vendor", "Vendor"], ["product_type", "Product type"],
@@ -130,9 +130,9 @@ export class MissingPage {
       this.kind = b.dataset.k; this.fields.clear(); this._resetSel(); this.page = 1;
       this._tabs(); this._load();
     }));
-    c.querySelector("#x-search").addEventListener("input", debounce(e => {
-      this.q = e.target.value.trim(); this._resetSel(); this.page = 1; this._load();
-    }));
+    bindSearch(c.querySelector("#x-search"), this.q, q => {
+      this.q = q; this._resetSel(); this.page = 1; this._load();
+    });
     c.querySelector("#x-sug").addEventListener("change", e => {
       this.suggested = e.target.checked; this._resetSel(); this.page = 1; this._load();
     });
@@ -239,8 +239,7 @@ export class MissingPage {
     const body = this.c.querySelector("#x-body");
     const req = ++this._request;
     body.innerHTML = '<tr><td colspan="5" class="empty-cell"><span class="spinner"></span> Loading…</td></tr>';
-    for (const id of ["#x-pager-top", "#x-pager-bottom"])
-      this.c.querySelector(id).style.opacity = "0.4";
+    dimPagers(this.c, "x-", true);
     try {
       const p = new URLSearchParams({ kind: this.kind, page: String(this.page) });
       if (this.q) p.set("q", this.q);
@@ -263,7 +262,7 @@ export class MissingPage {
           </td>
           <td>${truncCell(r.vendor)}</td>
           <td style="white-space:normal">${r.missing.map(f => `
-            <div style="display:flex;gap:6px;align-items:center;margin:2px 0">
+            <div class="flex-row" style="margin:2px 0">
             <span class="badge ${r.staged[f] != null ? "badge-new" : r.optional.includes(f) ? "badge-optional" : "badge-error"}" style="${BADGE}">${esc(lab(r.kind, f))}</span>
               ${field(r.kind, f, this._v(r, f), `data-e="${esc(key)}" data-f="${f}"`)}
               ${r.current && r.current[f] ? `<span class="muted" style="flex-shrink:0;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.current[f])}">Current: ${esc(r.current[f])}</span>` : ""}
@@ -274,11 +273,8 @@ export class MissingPage {
       this.c.querySelector("#x-all").checked =
       data.items.length > 0 && data.items.every(r => this._isSel(k(r.kind, r.id)));
       this._selbar();
-      for (const id of ["#x-pager-top", "#x-pager-bottom"]) {
-        const el = this.c.querySelector(id);
-        buildPager(el, data, pg => { this.page = pg; this._load(); });
-        el.style.opacity = "";
-      }
+      drawPagers(this.c, "x-", data, pg => { this.page = pg; this._load(); });
+      dimPagers(this.c, "x-", false);
     } catch (e) {
       if (req === this._request && body.isConnected)
         body.innerHTML = `<tr><td colspan="5" class="empty-cell">${esc(e.message)}</td></tr>`;
@@ -318,7 +314,7 @@ export class MissingPage {
               <td><input type="checkbox" data-s="${esc(key)}" ${sel.has(key) ? "checked" : ""}></td>
               <td><div class="pair"><span title="${esc(f0.title)}">${esc(f0.title)}</span><span class="sub" title="${esc((f0.variant_title || "") + " · " + (f0.vendor || ""))}">${esc(f0.variant_title || "")} · ${esc(f0.vendor || "")}</span></div></td>
               <td style="white-space:normal">${fs.map(x => `
-                <div style="display:flex;gap:6px;align-items:center;margin:2px 0">
+                <div class="flex-row" style="margin:2px 0">
                   <span class="badge badge-active" style="${BADGE}">${esc(lab(x.kind, x.field))}</span>
                   ${field(x.kind, x.field, x.value, `data-v="${esc(key)}" data-f="${x.field}"`)}
                   <button class="btn btn-ghost btn-sm" data-rf="${esc(key)}" data-f="${x.field}">✕</button></div>`).join("")}

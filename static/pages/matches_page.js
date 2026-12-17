@@ -2,7 +2,7 @@ import { API } from "../api.js";
 import { withConflicts } from "../components/conflicts.js";
 import { Modal } from "../components/modal.js";
 import { Toast } from "../components/toast.js";
-import { WEBAMI_URL, buildPager, debounce, esc, Fmt, thumb, truncCell, variantTitle, errorMessage } from "../util.js";
+import { WEBAMI_URL, buildPager, debounce, esc, Fmt, thumb, truncCell, variantTitle, errorMessage, bindSearch, dimPagers, drawPagers } from "../util.js";
 
 
 export class MatchesPage {
@@ -37,17 +37,13 @@ export class MatchesPage {
                 </table></div>
                 <div id="m-pager-bottom"></div>
             </div>`;
-    c.querySelector("#m-search").value = this.q;
-    c.querySelector("#m-only").checked = this.only;
-    c.querySelector("#m-ident").checked = this.ident;
-    c.querySelector("#m-search").addEventListener(
-      "input",
-      debounce((e) => {
-        this.q = e.target.value.trim();
-        this.page = 1;
-        this._load();
-      }),
-    );
+            c.querySelector("#m-only").checked = this.only;
+            c.querySelector("#m-ident").checked = this.ident;
+            bindSearch(c.querySelector("#m-search"), this.q, (q) => {
+              this.q = q;
+              this.page = 1;
+              this._load();
+            });
     c.querySelector("#m-only").addEventListener("change", (e) => {
       this.only = e.target.checked;
       this.page = 1;
@@ -67,8 +63,7 @@ export class MatchesPage {
     body.innerHTML = `<tr><td colspan="7" class="empty-cell">
       <span class="spinner"></span> ${this.only ? "Calculating matches… (first load can take a while)" : "Loading…"}
     </td></tr>`;
-    for (const id of ["#m-pager-top", "#m-pager-bottom"])
-      this.c.querySelector(id).style.opacity = "0.4";
+    dimPagers(this.c, "m-", true);
     try {
       const params = new URLSearchParams({ page: String(this.page) });
       if (this.q) params.set("q", this.q);
@@ -153,17 +148,13 @@ export class MatchesPage {
           pickArtist(p.vendor, p.suggestions[0].artist);
         }),
       );
-      for (const id of ["#m-pager-top", "#m-pager-bottom"]) {
-        buildPager(this.c.querySelector(id), data, (p) => {
-          this.page = p;
-          this._load();
-        });
-      }
-      for (const id of ["#m-pager-top", "#m-pager-bottom"])
-        this.c.querySelector(id).style.opacity = "";
+      drawPagers(this.c, "m-", data, (p) => {
+        this.page = p;
+        this._load();
+      });
+      dimPagers(this.c, "m-", false);
     } catch (e) {
-      for (const id of ["#m-pager-top", "#m-pager-bottom"])
-        this.c.querySelector(id).style.opacity = "";
+      dimPagers(this.c, "m-", false);
       if (req === this._request && body.isConnected)
         body.innerHTML = `<tr><td colspan="7" class="empty-cell">${esc(errorMessage(e))}</td></tr>`;
     }

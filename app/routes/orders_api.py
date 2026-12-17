@@ -9,7 +9,7 @@ from app.routes.sync_api import sync_after_push
 from app.services.conflicts import ask, dup_variant, guard_receipt, refresh
 from app.services.conflicts import dup_new
 from app.services.receiving import _apply, _build, _left, _plan, _view, _wp
-from app.routes.common import discogs, shopify, webami
+from app.routes.common import discogs, dry_response, push_result, shopify, webami
 
 
 router = APIRouter(
@@ -132,7 +132,7 @@ def queue_clear():
 @router.post("/queue/push")
 def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
-        return {"ok": True, "dry_run": True, "errors": []}
+        return dry_response()
     client, cfg, dc, wc = shopify(creds), db.get_config(), discogs(creds), webami(creds)
     updated = variants = created = 0
     errors, conflicts, changes, res_ = [], [], [], body.resolutions
@@ -176,10 +176,8 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
         updated += res in ("update", "map")
         variants += res == "variant"
         created += res == "new"
-    if sync and (updated or variants or created):
-        sync_after_push(creds)
-    return {"ok": not errors, "updated": updated, "variants": variants,
-            "created": created, "errors": errors, "conflicts": conflicts, "changes": changes}
+    return push_result(creds, sync, updated + variants + created, errors, conflicts, changes,
+                       updated=updated, variants=variants, created=created)
 
 
 @router.post("/receipts/{rid}/undo")

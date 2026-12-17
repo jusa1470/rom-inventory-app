@@ -105,3 +105,22 @@ export function mixin(target, ...sources) {
  */
 export const errorMessage = (e) =>
   e instanceof Error ? e.message : String(e);
+
+export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export function bindSearch(input, value, onChange) {
+  input.value = value;
+  input.addEventListener('input', debounce(e => onChange(e.target.value.trim())));
+}
+
+/** Pagers live at #{prefix}pager-top / #{prefix}pager-bottom. */
+export function drawPagers(c, prefix, data, onPage) {
+  for (const pos of ['top', 'bottom']) buildPager(c.querySelector(`#${prefix}pager-${pos}`), data, onPage);
+}
+
+export function dimPagers(c, prefix, on) {
+  for (const pos of ['top', 'bottom']) c.querySelector(`#${prefix}pager-${pos}`).style.opacity = on ? '0.4' : '';
+}
+
+export const qs = (root, sel) => /** @type {any} */ (root.querySelector(sel));
+export const qsa = (root, sel) => /** @type {any[]} */ ([...root.querySelectorAll(sel)]);

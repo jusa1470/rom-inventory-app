@@ -6,8 +6,7 @@ from app import db
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
 from app.db.missing import current
-from app.routes.sync_api import sync_after_push
-from app.routes.common import discogs, shopify
+from app.routes.common import dry_response, push_result, shopify
 from app.services.conflicts import check, gone, refresh
 
 router = APIRouter(prefix="/api/missing", tags=["missing"], dependencies=[Depends(require_session)])
@@ -123,7 +122,7 @@ def _do_variants(client, cfg, pid, items):
 @router.post("/queue/push")
 def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
-        return {"ok": True, "dry_run": True, "pushed": 0, "errors": []}
+        return dry_response(pushed=0)
     cfg = db.get_config()
     client = shopify(creds)
     cats: dict = {}
@@ -207,9 +206,7 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
             pushed += len(gen)
         except Exception as e:
             errors.append(f"genres batch: {e}")
-    if sync and pushed:
-        sync_after_push(creds)
-    return {"ok": not errors, "pushed": pushed, "errors": errors, "conflicts": conflicts, "changes": changes}
+    return push_result(creds, sync, pushed, errors, conflicts, changes, pushed=pushed)
 
 
 @router.post("/stage-all")

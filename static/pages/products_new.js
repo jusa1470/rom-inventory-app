@@ -2,9 +2,10 @@ import { API } from '../api.js';
 import { withConflicts } from '../components/conflicts.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
-import { esc, sellPrice, thumb, variantTitle } from '../util.js';
+import { esc, sellPrice, variantTitle } from '../util.js';
 import { manualForm } from './products_new_form.js';
 import { bindFuzzy } from './products_new_fuzzy.js';
+import { initItem, reviewSummary, reviewTable } from './products_new_review.js';
 import { makeHandle } from './products_utils.js';
 
 /** @typedef {import("./products_types.js").ProductPageMethods} ProductPageMethods */
@@ -84,10 +85,28 @@ export class NewProduct {
       const state = { pe: null, extra: {} };
       const q = (g, k) => body.querySelector(`[data-g="${g}"][data-k="${k}"]`);
       bindFuzzy(body, cat, cats, used, state);
-      // move unchanged: q("p","type") change listener, q("v","cost") input listener
+      q("p", "type").addEventListener("change", (e) => {
+        const c = cats.find((x) => x.name === e.target.value);
+        if (!c) return;
+        q("p", "product_type").value = c.product_type;
+        q("p", "category").value = c.category;
+      });
+      q("v", "cost").addEventListener("input", (e) => {
+        const n = parseFloat(e.target.value);
+        if (n > 0) q("v", "price").value = sellPrice(n);
+      });
+      const collect = () => {
+        const g = { p: {}, v: {} };
+        body.querySelectorAll("[data-g]").forEach((i) => { g[i.dataset.g][i.dataset.k] = i.value.trim(); });
+        return g;
+      };
       Modal.open({ title: `${used ? "Used" : "New"} ${cat.name} — manual`, body, width: "96vw", buttons: [
         { label: "Add to review", cls: "btn-primary", onClick: () => {
-          // move unchanged, with: pe -> state.pe ; ...extra -> ...state.extra
+          const g = collect(), pe = state.pe;
+          if (!pe && !(g.p.title && g.p.vendor)) return Toast.error("Title and vendor required");
+          if (used && !/- U$/i.test(g.p.title)) g.p.title += " - U";
+          g.p.tags = `${used ? "Used" : "New"}, ${cat.name}`;
+          this._openReview(cat, [{ used, upc: g.v.upc || "", pe, p: g.p, v: { ...state.extra, ...g.v }, wtitle: "" }]);
         } },
         { label: "Back", onClick: () => (used ? this._openCondition(cat) : this._openUpc(cat)) },
         { label: "Cancel", onClick: Modal.close },
@@ -95,63 +114,30 @@ export class NewProduct {
     }
 
     _openReview(cat, items) {
-        const o = this._opts;
-      items.forEach((it) => {
-        it.p ||= { ...(it.prefill?.product || {}) };
-        it.v ||= { ...(it.prefill?.variant || {}) };
-        it.v.inventory_quantity ??= "0";
-        it.acts = it.ve ? [["update", "Update existing variant"], ["skip", "Skip"]]
-          : it.pe ? [["variant", `Add variant to "${it.pe.title}"`], ["new", "Create separate product"], ["skip", "Skip"]]
-          : [["new", "Create product"], ["skip", "Skip"]];
-        it.act ||= it.error ? "skip" : it.acts[0][0];
-      });
+      items.forEach(initItem);
       const body = document.createElement("div");
-      const inp = (i, g, k, w) => `<input class="input" style="height:28px;width:${w}px" data-i="${i}" data-g="${g}" data-k="${k}" value="${esc(items[i][g][k] ?? "")}">`;
-      const dd = (i, g, k, opts) => { const v = items[i][g][k] || "";
-        return `<select class="input" style="height:28px" data-i="${i}" data-g="${g}" data-k="${k}">${[...new Set([v, ...opts])].map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`; };
-      const draw = () => {
-        body.innerHTML = `<div class="muted" id="rv-s" style="margin-bottom:8px"></div>
-          <div class="table-wrap modal-fit"><table class="variants-table">
-          <thead><tr><th>Item</th><th>Action</th><th>Title</th><th>Vendor</th><th>Type</th><th>Status</th>
-          <th>Edition</th><th>Color</th><th>Attributes</th><th>Cost</th><th>Price</th><th>Qty</th><th>Weight</th><th>Release date</th><th></th></tr></thead>
-          <tbody>${items.length ? items.map((it, i) => it.error
-            ? `<tr><td class="mono">${esc(it.upc)}</td><td colspan="13">${esc(it.error)}</td><td><button class="btn btn-ghost btn-sm" data-rm="${i}">Remove</button></td></tr>`
-            : `<tr class="${it.ve ? "rv-ex" : it.pe ? "rv-pe" : "rv-new"}">
-            <td><div style="display:flex;gap:8px;align-items:center">${thumb(it.image, it.wtitle)}
-              <div class="pair"><span>${esc(it.wtitle || "")}</span><span class="sub mono">${esc(it.upc)}</span>
-              <span class="badge ${it.ve || it.pe ? "badge-used" : "badge-new"}">${it.ve ? "In Shopify" : it.pe ? "Product in Shopify" : "New"}</span></div></div></td>
-            <td><select class="input" style="height:28px" data-act="${i}">${it.acts.map(([v, l]) => `<option value="${v}" ${v === it.act ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></td>
-            <td>${inp(i, "p", "title", 220)}</td><td>${inp(i, "p", "vendor", 150)}</td>
-            <td>${dd(i, "p", "type", o.type)}</td><td>${dd(i, "p", "status", ["ACTIVE", "DRAFT", "ARCHIVED"])}</td>
-            <td>${inp(i, "v", "edition", 130)}</td><td>${inp(i, "v", "color", 130)}</td><td>${inp(i, "v", "attributes", 130)}</td>
-            <td>${inp(i, "v", "cost", 70)}</td><td>${inp(i, "v", "price", 70)}</td><td>${inp(i, "v", "inventory_quantity", 60)}</td>
-            <td>${inp(i, "v", "weight", 70)}</td><td>${inp(i, "v", "release_date", 100)}</td>
-            <td><button class="btn btn-ghost btn-sm" data-rm="${i}">Remove</button></td></tr>`).join("")
-            : '<tr><td colspan="15" class="empty-cell">Nothing to review</td></tr>'}</tbody></table></div>`;
-        sum();
-      };
-      const sum = () => {
-        const c = (a) => items.filter((x) => x.act === a).length;
-        body.querySelector("#rv-s").textContent = `${c("new")} new products · ${c("variant")} new variants · ${c("update")} updates · ${c("skip")} skipped`;
-      };
+      const sum = () => { body.querySelector("#rv-s").textContent = reviewSummary(items); };
+      const draw = () => { body.innerHTML = reviewTable(items, this._opts); sum(); };
+      const val = (e) => /** @type {HTMLInputElement} */ (e.target);
       body.addEventListener("input", (e) => {
-        const d = /** @type {HTMLInputElement} */ (e.target).dataset;
+        const d = val(e).dataset;
         if (!d.k) return;
-        items[+d.i][d.g][d.k] = /** @type {HTMLInputElement} */ (e.target).value;
-        if (d.k === "cost" && parseFloat(/** @type {HTMLInputElement} */ (e.target).value) > 0) {
-          const p = sellPrice(parseFloat(/** @type {HTMLInputElement} */ (e.target).value));
+        items[+d.i][d.g][d.k] = val(e).value;
+        const cost = parseFloat(val(e).value);
+        if (d.k === "cost" && cost > 0) {
+          const p = sellPrice(cost);
           items[+d.i].v.price = p;
           /** @type {HTMLInputElement} */ (body.querySelector(`[data-i="${d.i}"][data-k="price"]`)).value = p;
         }
       });
       body.addEventListener("change", (e) => {
-        const d = /** @type {HTMLInputElement} */ (e.target).dataset;
-        if (d.k) items[+d.i][d.g][d.k] = /** @type {HTMLInputElement} */ (e.target).value;
-        if (d.act != null) { items[+d.act].act = /** @type {HTMLInputElement} */ (e.target).value; sum(); }
+        const d = val(e).dataset;
+        if (d.k) items[+d.i][d.g][d.k] = val(e).value;
+        if (d.act != null) { items[+d.act].act = val(e).value; sum(); }
       });
       body.addEventListener("click", (e) => {
-        const b = /** @type {HTMLInputElement} */ (e.target).closest("[data-rm]");
-        if (b) { items.splice(+/** @type {HTMLInputElement} */ (b).dataset.rm, 1); draw(); }
+        const b = /** @type {HTMLElement | null} */ (val(e).closest("[data-rm]"));
+        if (b) { items.splice(+b.dataset.rm, 1); draw(); }
       });
       draw();
       Modal.open({ title: "Review", body, width: "98vw", buttons: [

@@ -1,5 +1,6 @@
 import { API } from '../api.js';
 import { errorMessage, esc } from '../util.js';
+import { openDialog } from './dialog.js';
 import { Toast } from './toast.js';
 
 const T = { changed: 'Changed in Shopify (queued)', deleted: 'Deleted in Shopify (queued)',
@@ -14,16 +15,12 @@ const ACT = { shopify_dup: [['review', 'Review'], ['dismiss', 'Different']],
 export async function openFlags(openDup) {
   let items;
   try { ({ items } = await API.get('/api/conflicts')); } catch (e) { return Toast.error(errorMessage(e)); }
-  const d = document.createElement('dialog');
-  d.className = 'dialog';
-  d.style.width = '96vw';
-  d.innerHTML = `<div class="modal-fit"><table class="variants-table"><tbody>${items.map((f, i) => `<tr>
+  const d = openDialog(`<div class="modal-fit"><table class="variants-table"><tbody>${items.map((f, i) => `<tr>
     <td>${esc(T[f.kind] || f.kind)}</td><td>${esc(f.detail)}</td>
     <td>${(ACT[f.kind] || [['dismiss', 'Dismiss']]).map(([a, l]) =>
       `<button class="btn btn-ghost btn-sm" data-i="${i}" data-a="${a}">${l}</button>`).join('')}</td></tr>`).join('')
       || '<tr><td class="empty-cell">None</td></tr>'}</tbody></table></div>
-    <div class="dialog-actions"><button class="btn btn-ghost" id="fl-close">Close</button></div>`;
-  d.addEventListener('keydown', e => e.stopPropagation());
+      <div class="dialog-actions"><button class="btn btn-ghost" id="fl-close">Close</button></div>`, { width: '96vw' });
   d.addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -35,7 +32,4 @@ export async function openFlags(openDup) {
       b.closest('tr').remove();
     } catch (err) { Toast.error(errorMessage(err)); }
   });
-  d.addEventListener('close', () => d.remove());
-  document.body.appendChild(d);
-  d.showModal();
 }

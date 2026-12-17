@@ -3,7 +3,7 @@ import { withConflicts } from '../components/conflicts.js';
 import { Dialog } from '../components/dialog.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
-import { Fmt, WEBAMI_URL, buildPager, debounce, esc, truncCell } from '../util.js';
+import { Fmt, WEBAMI_URL, bindSearch, buildPager, debounce, drawPagers, esc, truncCell } from '../util.js';
 import { orderView } from './orders_view.js';
 import { ReviewPage } from './review_page.js';
 
@@ -53,13 +53,11 @@ export class OrdersPage {
         </div>
         <div id="o-pager-bottom"></div>
       </div>`;
-    const search = this.c.querySelector('#o-search');
-    search.value = this.q;
-    search.addEventListener('input', debounce(e => {
-      this.q = e.target.value.trim();
-      this.page = 1;
-      this._load();
-    }));
+      bindSearch(this.c.querySelector('#o-search'), this.q, q => {
+        this.q = q;
+        this.page = 1;
+        this._load();
+      });
     const st = this.c.querySelector('#o-status');
     st.value = this.status;
     st.addEventListener('change', () => { this.status = st.value; this.page = 1; this._load(); });
@@ -109,9 +107,7 @@ export class OrdersPage {
         : '<tr><td colspan="8" class="empty-cell">No orders found</td></tr>';
       body.querySelectorAll('button[data-id]').forEach(b =>
         b.addEventListener('click', () => this._openOrder(b.dataset.id)));
-      for (const id of ['#o-pager-top', '#o-pager-bottom']) {
-        buildPager(this.c.querySelector(id), data, p => { this.page = p; this._load(); });
-      }
+        drawPagers(this.c, 'o-', data, p => { this.page = p; this._load(); });
     } catch (e) {
       if (request === this._request && body.isConnected) {
         body.innerHTML = `<tr><td colspan="8" class="empty-cell">${esc(e.message)}</td></tr>`;
@@ -133,68 +129,6 @@ export class OrdersPage {
     const tableTop = same ? this.c.querySelector('.table-wrap')?.scrollTop || 0 : 0;
     this._order = guid;
     const d = (this.draft[guid] ||= {});
-    const total = o.items.reduce((n, i) => n + (i.quantity || 0) * (i.price || 0), 0);
-    this.c.innerHTML = `
-      <div class="page">
-        <div class="page-title">Order ${esc(o.number)}</div>
-        <button class="btn btn-ghost btn-sm" id="o-back" style="margin-bottom:16px">‹ Back to orders</button>
-        <div class="card">
-          <div class="detail-grid">
-            <div><div class="input-label">Order #</div><div class="mono">${esc(o.number)}</div></div>
-            <div><div class="input-label">Name</div><div>${esc(o.name || '—')}</div></div>
-            <div><div class="input-label">Submitted</div><div>${Fmt.datetime(o.submitted_at)}</div></div>
-            <div><div class="input-label">SKUs</div><div>${o.sku_count}</div></div>
-            <div><div class="input-label">Total</div><div>${Fmt.price(total)}</div></div>
-          </div>
-        </div>
-        <div class="section-label">Items (${o.items.length})</div>
-        <div class="search-row" style="align-items:center">
-        <input class="input" id="i-q" placeholder="Filter items…" style="max-width:220px" value="${esc(this.item.q)}">
-        <select class="input" id="i-only" style="max-width:150px">
-          ${[['', 'All items'], ['outstanding', 'Outstanding'], ['new', 'New products'], ['received', 'Fully received']]
-            .map(([v, l]) => `<option value="${v}" ${this.item.only === v ? 'selected' : ''}>${l}</option>`).join('')}
-        </select>
-        <button class="btn btn-ghost btn-sm" id="o-all">Fill remaining</button>
-        <button class="btn btn-ghost btn-sm" id="o-clear">Clear inputs</button>
-        <button class="btn btn-primary btn-sm" id="o-addall">Add all entered</button>
-          <button class="btn btn-ghost btn-sm" id="o-queue2">Review queue</button>
-          <button class="btn btn-ghost btn-sm" id="o-hist">Receipts</button>
-        </div>
-        <div class="table-wrap">
-          <table class="variants-table">
-            <thead><tr>
-            ${[['title', 'Title'], ['artist', 'Artist'], ['format', 'Format'], ['upc', 'UPC'], ['', 'SKU'],
-              ['qty', 'Qty', 1], ['received', 'Recvd', 1], ['left', 'Receive', 1], ['', 'Queued', 1], ['price', 'Price', 1], ['', 'Total', 1]]
-             .map(([k, l, n]) => `<th class="${n ? 'num ' : ''}${k ? 'sortable' : ''}" data-sort="${k}">${l}${this.item.sort === k ? (this.item.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th></th>
-            </tr></thead>
-            <tbody>
-            ${o.items.map(i => {
-              const left = Math.max(0, i.quantity - i.received - i.queued);
-              return `
-              <tr>
-                <td>${truncCell(i.title)}${i.variant_id ? '' : ' <span class="badge badge-used">No UPC match</span>'}</td>
-                <td>${truncCell(i.artist)}</td>
-                <td>${esc(i.format || '—')}</td>
-                <td class="mono">${esc(Fmt.upc(i.upc))}</td>
-                <td class="mono">${esc(i.sku || '—')}</td>
-                <td class="num">${i.quantity}</td>
-                <td class="num">${i.received}</td>
-                <td class="num"><div style="display:flex;gap:6px;justify-content:flex-end">
-                  <input class="input" type="number" min="0" max="${left}" style="width:70px;height:28px;text-align:right" data-recv="${esc(i.upc)}" data-left="${left}" value="${esc(d[i.upc] ?? '')}">
-                  <button class="btn btn-primary btn-sm" data-add="${esc(i.upc)}" ${left ? '' : 'disabled'}>Add</button></div></td>
-                <td class="num">${i.queued || '—'}</td>
-                <td class="num">${Fmt.price(i.price)}</td>
-                <td class="num">${Fmt.price((i.quantity || 0) * (i.price || 0))}</td>
-                <td>${i.product_id ? `<button class="btn btn-ghost btn-sm" data-pid="${i.product_id}">Product</button>` : ''}</td>
-              </tr>`;
-            }).join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-      this.c.scrollTop = top;
-      this.c.querySelector('.table-wrap').scrollTop = tableTop;
-      
     this.c.innerHTML = orderView(o, this.item, d);
     this.c.scrollTop = top;
     this.c.querySelector('.table-wrap').scrollTop = tableTop;

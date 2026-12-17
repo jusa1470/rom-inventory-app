@@ -1,13 +1,26 @@
 import { holdClicked } from '../api.js';
 import { esc } from '../util.js';
 
+export function openDialog(html, { width, onClose } = {}) {
+  const d = document.createElement('dialog');
+  d.className = 'dialog';
+  if (width) d.style.width = width;
+  d.innerHTML = html;
+  d.addEventListener('keydown', e => e.stopPropagation());
+  d.addEventListener('close', () => {
+    onClose?.(d);
+    d.remove();
+  });
+  document.body.appendChild(d);
+  d.showModal();
+  return d;
+}
+
 function show(message, { value, ok = 'Confirm', danger = false } = {}) {
   const restore = holdClicked();
   const input = value !== undefined;
   return new Promise(resolve => {
-    const d = document.createElement('dialog');
-    d.className = 'dialog';
-    d.innerHTML = `
+    openDialog(`
       <form method="dialog">
         <p>${esc(message)}</p>
         ${input ? `<input class="input" value="${esc(value)}">` : ''}
@@ -15,17 +28,13 @@ function show(message, { value, ok = 'Confirm', danger = false } = {}) {
           <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" value="ok">${esc(ok)}</button>
           <button class="btn btn-ghost" value="" ${danger ? 'autofocus' : ''}>Cancel</button>
         </div>
-      </form>`;
-    d.addEventListener('keydown', e => e.stopPropagation());
-    d.addEventListener('close', () => {
-      const yes = d.returnValue === 'ok';
-      const result = input ? (yes ? d.querySelector('input').value : null) : yes;
-      d.remove();
-      restore();
-      resolve(result);
+      </form>`, {
+      onClose: d => {
+        const yes = d.returnValue === 'ok';
+        restore();
+        resolve(input ? (yes ? d.querySelector('input').value : null) : yes);
+      },
     });
-    document.body.appendChild(d);
-    d.showModal();
   });
 }
 

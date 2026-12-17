@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -10,21 +12,26 @@ router = APIRouter(
 )
 
 
+NonEmpty = Annotated[str, Field(min_length=1)]
+
+
 class SettingsIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    shopify_type_ns: str = Field(min_length=1)
-    shopify_type_key: str = Field(min_length=1)
-    shopify_genres_ns: str = Field(min_length=1)
-    shopify_genres_key: str = Field(min_length=1)
-    shopify_upc_ns: str = Field(min_length=1)
-    shopify_upc_key: str = Field(min_length=1)
-    shopify_description_ns: str = Field(min_length=1)
-    shopify_description_key: str = Field(min_length=1)
-    shopify_release_date_ns: str = Field(min_length=1)
-    shopify_release_date_key: str = Field(min_length=1)
-    shopify_variant_tags_ns: str = Field(min_length=1)
-    shopify_variant_tags_key: str = Field(min_length=1)
+    shopify_type_ns: NonEmpty
+    shopify_type_key: NonEmpty
+    shopify_genres_ns: NonEmpty
+    shopify_genres_key: NonEmpty
+    shopify_upc_ns: NonEmpty
+    shopify_upc_key: NonEmpty
+    shopify_description_ns: NonEmpty
+    shopify_description_key: NonEmpty
+    shopify_release_date_ns: NonEmpty
+    shopify_release_date_key: NonEmpty
+    shopify_variant_tags_ns: NonEmpty
+    shopify_variant_tags_key: NonEmpty
+    dry_run: bool
+    page_size: int = Field(ge=10, le=200)
     dry_run: bool
     page_size: int = Field(ge=10, le=200)
 

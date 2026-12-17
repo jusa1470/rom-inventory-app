@@ -16,3 +16,19 @@ export const slug = (x) => String(x || "").toLowerCase().replace(/&/g, " and ")
 
 export const makeHandle = (vendor, title, type) =>
     [vendor, handleTitle(title, vendor), type].map(slug).filter(Boolean).join("-");
+
+export function setCategory(sel, name) {
+    const n = String(name || "").split(" > ").pop();
+    if (!sel || !n) return;
+    if (![...sel.options].some((o) => o.value === n)) sel.add(new Option(n, n));
+    sel.value = n;
+  }
+  
+  /** pf(name) -> field element. Regenerates the handle from vendor/title/type. */
+  export function updateHandle(pf, keepEmpty = false) {
+    const h = pf("handle");
+    if (!h) return;
+    const v = makeHandle(pf("vendor")?.value || "", pf("title")?.value || "",
+      pf("type")?.value || pf("product_type")?.value || "");
+    if (v || keepEmpty) h.value = v;
+  }

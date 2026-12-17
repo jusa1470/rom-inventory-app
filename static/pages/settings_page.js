@@ -1,5 +1,5 @@
 import { API } from "../api.js";
-import { Fmt, esc } from "../util.js";
+import { Fmt, esc, sleep } from "../util.js";
 import { mountArtistCard } from "./settings_artists.js";
 import { Toast } from "../components/toast.js";
 
@@ -39,7 +39,6 @@ const TEXT_FIELDS = [
 ];
 const STORE_LABELS = { main: "Main store", test: "Test store" };
 const POLL_MS = 1500;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class SettingsPage {
   constructor() {

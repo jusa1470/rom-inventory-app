@@ -359,3 +359,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--blue); cursor:
 .dialog::backdrop { background: rgba(0,0,0,0.6); }
 .dialog .input { margin-top: 12px; }
 .dialog-actions { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 20px; }
+
+.input-sm { height: 28px; }
+.flex-row { display: flex; gap: 6px; align-items: center; }

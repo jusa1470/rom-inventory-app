@@ -9,6 +9,7 @@ import { renderLogin } from './pages/login_page.js';
 import { SettingsPage } from './pages/settings_page.js';
 import { Modal } from './components/modal.js';
 import { openFlags } from './components/flags.js';
+import { sleep } from './util.js';
 
 const NAV = [
   { hash: '#dashboard', label: 'Dashboard' },
@@ -39,7 +40,6 @@ const WEBAMI_MS = 24 * 60 * 60 * 1000;
 let autoSyncTimer = null;
 let autoSyncBusy = false;
 let bannerTimer = null;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function openDup(flag) {
   const [pid, other] = flag.ref.split('|');

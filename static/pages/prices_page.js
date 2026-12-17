@@ -2,7 +2,7 @@ import { API } from '../api.js';
 import { Modal } from '../components/modal.js';
 import { pushEach, pushToast } from '../components/push.js';
 import { Toast } from '../components/toast.js';
-import { Fmt, buildPager, debounce, esc, truncCell } from '../util.js';
+import { Fmt, buildPager, debounce, drawPagers, esc, truncCell } from '../util.js';
 
 const margin = (price, cost) =>
   price > 0 ? `${(((price - cost) / price) * 100).toFixed(1)}%` : '—';
@@ -105,7 +105,7 @@ export class PricesPage {
                <button class="btn btn-primary btn-sm" data-use="${esc(r.variant_id)}" data-upc="${esc(r.suggest_upc)}">Use</button>`
             : '<span class="muted">none</span>'}</td>
           <td><div style="display:flex;gap:6px">
-            <input class="input" style="height:28px" placeholder="UPC" data-man="${esc(r.variant_id)}">
+            <input class="input input-sm" placeholder="UPC" data-man="${esc(r.variant_id)}">
             <button class="btn btn-ghost btn-sm" data-look="${esc(r.variant_id)}">Look up</button></div></td>
         </tr>` : `
         <tr>
@@ -129,9 +129,7 @@ export class PricesPage {
         if (!upc) return Toast.error('Enter a UPC');
         this._resolve(b.dataset.look, upc);
       }));
-      for (const id of ['#p-pager-top', '#p-pager-bottom']) {
-        buildPager(this.c.querySelector(id), data, p => { this.page = p; this._load(); });
-      }
+      drawPagers(this.c, 'p-', data, p => { this.page = p; this._load(); });
     } catch (e) {
       if (req === this._request && body.isConnected)
         body.innerHTML = `<tr><td colspan="7" class="empty-cell">${esc(e.message)}</td></tr>`;

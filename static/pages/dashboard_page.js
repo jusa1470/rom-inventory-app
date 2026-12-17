@@ -1,12 +1,11 @@
 import { API } from '../api.js';
 import { Dialog } from '../components/dialog.js';
 import { Toast } from '../components/toast.js';
-import { Fmt, errorMessage, esc } from '../util.js';
+import { Fmt, errorMessage, esc, sleep } from '../util.js';
 
 const POLL_MS = 1000;
 const EXPORT_RE = /preparing the export/i;
 const LOG_BADGES = { done: 'badge-new', partial: 'badge-used', cancelled: 'badge-draft', error: 'badge-error' };
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const LOG_NAMES = {
   shopify_sync: 'Shopify product sync',
   webami_sync: 'WebAMI order sync',

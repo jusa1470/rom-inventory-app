@@ -17,5 +17,7 @@
  * @property {(ctx: any, btn: HTMLElement) => Promise<void>} _saveEdit
  * @property {(ctx: any, c: any, row: HTMLElement) => Promise<void>} _choose
  * @property {(ctx: any, row: HTMLElement) => Promise<void>} _autofill
+ * @property {(p: any, product: any, variants: any) => Promise<void>} _saveNewHandle
+ * @property {(p: any, product: any, variants: any, ex: any, back: () => void) => void} _openMerge
  */
 export {};

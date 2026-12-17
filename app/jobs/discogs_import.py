@@ -6,15 +6,12 @@ import xml.etree.ElementTree as ET
 import requests
 
 from app import db
-from app.db.connection import DUMP_SCHEMA, get_dump_conn, transaction
+from app.db.connection import DUMP_SCHEMA, get_dump_conn
 from app.jobs.tracker import final_status, is_cancelled, update
-from app.webami.webami_helper import norm, simplify
+from app.webami.webami_helper import clean_genre, norm, simplify
 
 _DIS = re.compile(r"\s*\(\d+\)$")
 _BATCH = 50000
-
-def _genre(g: str) -> str:
-    return re.sub(r"\s*,\s*(?:&\s*)?", "/", g).strip()
 
 
 def _latest_url() -> str:
@@ -87,7 +84,7 @@ def _import(job_id: str, path: str) -> dict:
             if ev != "end" or el.tag != "master":
                 continue
             n += 1
-            genres = ",".join(_genre(g.text) for g in el.findall("genres/genre") if g.text)
+            genres = ",".join(clean_genre(g.text) for g in el.findall("genres/genre") if g.text)
             title = norm(simplify(el.findtext("title") or ""))
             if genres and title:
                 names = set()

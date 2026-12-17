@@ -424,42 +424,32 @@ class ShopifyClient:
         if errs:
             raise RuntimeError(f"variantMedia: {errs}")
     
-    def create_variants(self, product_id: str, variants: list[dict], cfg: dict,
-                        replace_default: bool = True) -> list[dict]:
-        options = (self._option_names(product_id)
-                if all(f.get("title") == "Default Title" for f in variants)
-                else self._rename_option(product_id))
-        bulk: list[dict] = []
-        for f in variants:
-            v: dict[str, Any] = {}
-            if f.get("barcode"):
-                v["barcode"] = f["barcode"]
-            if "price" in f:
-                v["price"] = f["price"]
-            inv = self._inventory_input(f)
-            if inv:
-                v["inventoryItem"] = inv
-            title = (f.get("title") or "Standard").strip()
-            parts = [title] if len(options) == 1 else [s.strip() for s in title.split(" / ")]
-            if len(parts) != len(options):
-                raise RuntimeError(f"Variant title needs {len(options)} part(s) separated by ' / '")
-            v["optionValues"] = [{"optionName": o, "name": n} for o, n in zip(options, parts)]
-            mfs = _mfs(f, BULK_VARIANT_MF, cfg)
-            if mfs:
-                v["metafields"] = mfs
-            if "inventory_quantity" in f and cfg.get("shopify_location_id"):
-                v["inventoryQuantities"] = [{"availableQuantity": f["inventory_quantity"],
-                                             "locationId": cfg["shopify_location_id"]}]
-            bulk.append(v)
-        data = self.gql(M_VARIANTS_CREATE, {
-            "productId": f"gid://shopify/Product/{product_id}", "variants": bulk,
-            "strategy": "REMOVE_STANDALONE_VARIANT" if replace_default else "DEFAULT"})
-        res = data.get("productVariantsBulkCreate") or {}
-        if res.get("userErrors"):
-            raise RuntimeError(f"variantsCreate: {res['userErrors']}")
+    def _variant_input(self, f: dict, options: list[str], cfg: dict) -> dict:
+        v: dict[str, Any] = {}
+        if f.get("barcode"):
+            v["barcode"] = f["barcode"]
+        if "price" in f:
+            v["price"] = f["price"]
+        inv = self._inventory_input(f)
+        if inv:
+            v["inventoryItem"] = inv
+        title = (f.get("title") or "Standard").strip()
+        parts = [title] if len(options) == 1 else [s.strip() for s in title.split(" / ")]
+        if len(parts) != len(options):
+            raise RuntimeError(f"Variant title needs {len(options)} part(s) separated by ' / '")
+        v["optionValues"] = [{"optionName": o, "name": n} for o, n in zip(options, parts)]
+        mfs = _mfs(f, BULK_VARIANT_MF, cfg)
+        if mfs:
+            v["metafields"] = mfs
+        if "inventory_quantity" in f and cfg.get("shopify_location_id"):
+            v["inventoryQuantities"] = [{"availableQuantity": f["inventory_quantity"],
+                                         "locationId": cfg["shopify_location_id"]}]
+        return v
+
+    def _link_variant_media(self, product_id: str, nodes: list[dict], variants: list[dict]) -> None:
         cache: dict[str, str] = {}
         links = []
-        for n, f in zip(res["productVariants"], variants):
+        for n, f in zip(nodes, variants):
             if f.get("image_url"):
                 url = f["image_url"]
                 if url not in cache:
@@ -468,16 +458,31 @@ class ShopifyClient:
             elif f.get("media_id"):
                 links.append({"variantId": n["id"],
                               "mediaIds": [f"gid://shopify/MediaImage/{f['media_id']}"]})
-        if links:
-            r = self.gql(M_VARIANT_MEDIA, {
-                "productId": f"gid://shopify/Product/{product_id}", "variantMedia": links})
-            errs = (r.get("productVariantAppendMedia") or {}).get("userErrors")
-            if errs:
-                raise RuntimeError(f"variantMedia: {errs}")
+        if not links:
+            return
+        r = self.gql(M_VARIANT_MEDIA, {
+            "productId": f"gid://shopify/Product/{product_id}", "variantMedia": links})
+        errs = (r.get("productVariantAppendMedia") or {}).get("userErrors")
+        if errs:
+            raise RuntimeError(f"variantMedia: {errs}")
+
+    def create_variants(self, product_id: str, variants: list[dict], cfg: dict,
+                        replace_default: bool = True) -> list[dict]:
+        options = (self._option_names(product_id)
+                   if all(f.get("title") == "Default Title" for f in variants)
+                   else self._rename_option(product_id))
+        bulk = [self._variant_input(f, options, cfg) for f in variants]
+        data = self.gql(M_VARIANTS_CREATE, {
+            "productId": f"gid://shopify/Product/{product_id}", "variants": bulk,
+            "strategy": "REMOVE_STANDALONE_VARIANT" if replace_default else "DEFAULT"})
+        res = data.get("productVariantsBulkCreate") or {}
+        if res.get("userErrors"):
+            raise RuntimeError(f"variantsCreate: {res['userErrors']}")
+        self._link_variant_media(product_id, res["productVariants"], variants)
         return [{"id": n["id"].rsplit("/", 1)[-1],
                  "inventory_item_id": n["inventoryItem"]["id"].rsplit("/", 1)[-1]}
                 for n in res["productVariants"]]
-
+        
     # ── Locations ─────────────────────────────────────────────────────────────
 
     def get_primary_location_id(self) -> Optional[str]:

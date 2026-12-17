@@ -5,12 +5,13 @@ export function bindFuzzy(body, cat, cats, used, state) {
   const q = (g, k) => body.querySelector(`[data-g="${g}"][data-k="${k}"]`);
   // move unchanged: fz, ev, hide, KEEP, setPe, useShopify, useWm, hits, drawFz,
   // fz click, body mousedown/focusin, look, title/vendor listeners
+  let hits = { items: [], webami: [] };
   const fz = body.querySelector("#fz"), ev = body.querySelector("#ev");
       const hide = () => { /** @type {HTMLDivElement} */ (fz).hidden = true; };
       const KEEP = "#fz, [data-k=title], [data-k=vendor]";
     
       const setPe = (p) => {
-        state.pe = { product_id: p.product_id, title: p.title };
+        state.pe = p && { product_id: p.product_id, title: p.title };
         body.querySelectorAll('[data-g="p"]').forEach((i) => { /** @type {HTMLInputElement} */ (i).disabled = !!state.pe; });
         ev.innerHTML = p ? `
           <div class="section-label"><span class="badge badge-used">Adding variant to existing product</span>

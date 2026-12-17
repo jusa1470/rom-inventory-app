@@ -1,4 +1,4 @@
-import { makeHandle } from './products_utils.js';
+import { makeHandle, setCategory, updateHandle } from './products_utils.js';
 
 export function bindRules(body, cats, isNew) {
   const pf2 = (n) =>
@@ -24,17 +24,7 @@ export function bindRules(body, cats, isNew) {
   
     ["vendor", "title", "type", "product_type"].forEach((n) => {
       pf2(n)?.addEventListener("input", () => {
-        const vendor = pf2("vendor");
-        const title = pf2("title");
-        const type = pf2("type");
-        const productType = pf2("product_type");
-  
-        hf.value = makeHandle(
-          vendor?.value || "",
-          title?.value || "",
-          type?.value || productType?.value || ""
-        );
-  
+        updateHandle(pf2, true);
         updNote();
       });
     });
@@ -83,16 +73,7 @@ export function bindRules(body, cats, isNew) {
         productType.dispatchEvent(new Event("input"));
       }
   
-      if (category) {
-        const n = c.category.split(" > ").pop();
-  
-        if (n) {
-          if (![...category.options].some((o) => o.value === n)) {
-            category.add(new Option(n, n));
-          }
-          category.value = n;
-        }
-      }
+      setCategory(category, c.category);
     }
   
     applyOpts();
@@ -115,16 +96,7 @@ export function bindRules(body, cats, isNew) {
         (productType?.value && x.product_type === productType.value)
       );
     
-      if (c) {
-        const n = c.category.split(" > ").pop();
-    
-        if (n) {
-          if (![...category.options].some((o) => o.value === n)) {
-            category.add(new Option(n, n));
-          }
-          category.value = n;
-        }
-      }
+      if (c) setCategory(category, c.category);
     }
   return applyOpts;
 }

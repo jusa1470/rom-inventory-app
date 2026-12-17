@@ -201,54 +201,51 @@ def _setann(S, m):
                         + (" Edition" if m.group(2) else ""))
 
 
-def _take(S, f, raw=False):
-    st, ed, at, cols, unk = S.st, S.ed, S.at, S.cols, S.unk
-    f = f.strip()
-    n = norm(f)
-    if not n or re.search(r"explicit|parental|oversize|recyclable|^content$|^cover$", f, re.I):
-        return
+def _take_spec(S, f, n):
+    """Simple one-off tokens. True if consumed."""
+    st = S.st
     if n in ("colored vinyl", "coloured vinyl"):
-        st["col"] = True
-        st["cv"] = True
-        return
+        st["col"] = st["cv"] = True
+        return True
     if re.search(r"picture disc|zoetrope", f, re.I):
         st["pic"] = True
-        return
-    if re.fullmatch(r"\d+\s*rpm", f, re.I):
-        return
+        return True
+    if re.fullmatch(r"\d+\s*rpm", f, re.I) or re.fullmatch(r"(?i)various(\s+artists?)?|v/?a\.?", f):
+        return True
     m = re.match(r'(?i)^(?<!bonus )(\d+)\s*(?:"|”|-?\s*inch|in)\s*(?:vinyl|single|ep)?$', f)
     if m and not re.search(r"(?i)bonus", f):
         st["inch"] = f"{m.group(1)}-inch"
-        return
-    m = re.fullmatch(r"(\d+)\s*x?\s*lps?", f, re.I)
-    if m:
-        st["lps"] = int(m.group(1))
-        return
-    if re.fullmatch(r"(?i)various(\s+artists?)?|v/?a\.?", f):
-        return
+        return True
     m = re.fullmatch(r"(?i)(\d+)\s*x?\s*lp'?s?", f)
     if m:
         st["lps"] = int(m.group(1))
-        return
+        return True
     if re.search(r"(?i)\b(poster|booklet|sticker|lithograph|insert|calendar|photo\s*card)s?\b", f):
         _addat(S, _cap(f))
-        return
+        return True
     if re.search(r"(?i)\bimport\b", f) and len(f.split()) <= 4:
         st["imp"] = True
         cc = re.sub(r"\s+", " ", re.sub(r"(?i)\bimport\b|[()\-:]", " ", f)).strip()
         if cc:
             st["cc"] = _COUNTRY.get(norm(cc), cc)
-        return
+        return True
     if re.search(r"\d+\s*lp\s*\+\s*7\b", f, re.I):
         _addat(S, "Bonus 7-inch Vinyl")
-        return
+        return True
+    return False
+
+
+def _strip_weight(S, f, n):
     m = re.match(r"(\d{3})[\s-]?(?:g|gm|grams?)\b\s*", f, re.I)
     if m:
-        st["wt"] = st["wt"] or f"{m.group(1)}g"
+        S.st["wt"] = S.st["wt"] or f"{m.group(1)}g"
         f = f[m.end():].strip()
         n = norm(f)
-        if not n:
-            return
+    return f, n
+
+
+def _take_named(S, f, n, raw):
+    st = S.st
     if re.match(r"(with\s+)?bonus\s+7", f, re.I):
         _addat(S, "Bonus 7-inch Vinyl")
         return
@@ -259,23 +256,30 @@ def _take(S, f, raw=False):
     m = _ORD.search(f)
     if m:
         _setann(S, m)
-        return
-    if n in ("anniversary", "anniversary edition"):
+    elif n in ("anniversary", "anniversary edition"):
         st["gen"] = f
-        return
-    if n in ("ep", "extended play"):
+    elif n in ("ep", "extended play"):
         _addat(S, "Extended Play")
-        return
-    if n in _ED_SET or n.endswith("exclusive"):
-        ed.append(_up(f))
-        return
-    if n in _ATTR_SET or n == "boxed set":
+    elif n in _ED_SET or n.endswith("exclusive"):
+        S.ed.append(_up(f))
+    elif n in _ATTR_SET or n == "boxed set":
         _addat(S, f)
+    elif _COLOR_ONLY.match(f):
+        S.cols.append(f)
+    else:
+        S.unk.append((f, raw))
+
+
+def _take(S, f, raw=False):
+    f = f.strip()
+    n = norm(f)
+    if not n or re.search(r"explicit|parental|oversize|recyclable|^content$|^cover$", f, re.I):
         return
-    if _COLOR_ONLY.match(f):
-        cols.append(f)
+    if _take_spec(S, f, n):
         return
-    unk.append((f, raw))
+    f, n = _strip_weight(S, f, n)
+    if n:
+        _take_named(S, f, n, raw)
 
 
 def _parse_title(S):

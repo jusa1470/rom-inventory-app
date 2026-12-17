@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from app import db
 from app.auth import get_creds, require_session
 from app.routes.sync_api import sync_after_push
-from app.routes.common import shopify
+from app.routes.common import dry_response, push_result, shopify
 from app.services.conflicts import alias_plan, check, refresh
 
 router = APIRouter(prefix="/api/artists", tags=["artists"],
@@ -58,7 +58,7 @@ def changes():
 @router.post("/apply")
 def apply(body: Ids, sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
-        return {"ok": True, "dry_run": True, "updated": 0, "errors": []}
+        return dry_response(updated=0)
     cfg = db.get_config()
     client = shopify(creds)
     updated, errors, conflicts, changes = 0, [], [], []
@@ -80,9 +80,7 @@ def apply(body: Ids, sync: bool = True, creds: dict = Depends(get_creds)):
             continue
         db.update_local(c["product_id"], {"vendor": c["new_vendor"]}, [])
         updated += 1
-    if sync and updated:
-        sync_after_push(creds)
-    return {"ok": not errors, "updated": updated, "errors": errors, "conflicts": conflicts, "changes": changes}
+    return push_result(creds, sync, updated, errors, conflicts, changes, updated=updated)
 
 
 @router.get("/mismatches")

@@ -1,7 +1,7 @@
 import { API } from '../api.js';
 import { createMultiSelect } from '../components/multiselect.js';
 import { Toast } from '../components/toast.js';
-import { Fmt, buildPager, debounce, esc, mixin, statusBadge, thumb, truncCell } from '../util.js';
+import { Fmt, bindSearch, buildPager, debounce, drawPagers, esc, mixin, statusBadge, thumb, truncCell } from '../util.js';
 import { ProductConflict } from './products_conflict.js';
 import { ProductDetail } from './products_detail.js';
 import { EditProduct } from './products_edit.js';
@@ -112,7 +112,6 @@ export class ProductsPage {
       </div>`;
 
       this._textInputs = [];
-      container.querySelector("#p-search").value = this.q;
       container.querySelector("#p-default").checked = !!this.filters.default_variant;
       let options = {};
     try {
@@ -130,14 +129,11 @@ export class ProductsPage {
     this.c
       .querySelector("#p-new")
       .addEventListener("click", () => page._openNew());
-    this.c.querySelector("#p-search").addEventListener(
-      "input",
-      debounce((e) => {
-        this.q = (/** @type {HTMLInputElement} */ (e.target)).value.trim();
+      bindSearch(this.c.querySelector("#p-search"), this.q, (q) => {
+        this.q = q;
         this.page = 1;
         this._load();
-      }),
-    );
+      });
     await this._load();
   }
 
@@ -263,12 +259,10 @@ export class ProductsPage {
       const data = await API.get(`/api/products?${this._params()}`);
       if (request !== this._request || !body.isConnected) return;
       this._renderRows(body, data.items);
-      for (const id of ["#pager-top", "#pager-bottom"]) {
-        buildPager(this.c.querySelector(id), data, (p) => {
-          this.page = p;
-          this._load();
-        });
-      }
+      drawPagers(this.c, "", data, (p) => {
+        this.page = p;
+        this._load();
+      });
     } catch (e) {
       if (request !== this._request || !body.isConnected) return;
       body.innerHTML = `<tr><td colspan="${COLUMNS.length}" class="empty-cell">${esc(e.message)}</td></tr>`;

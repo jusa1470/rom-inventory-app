@@ -278,16 +278,11 @@ class WebamiClient:
             self._local.s = self._login()
         return self._local.s
 
-    def _get(self, path: str, params: dict | None = None) -> str:
+    def _request(self, method: str, url: str, **kw) -> requests.Response:
         for _ in range(4):
             with self.limiter:
                 try:
-                    start = time.monotonic()
-                    response = self._session().get(
-                        path if path.startswith("http") else f"{self.base}{path}",
-                        params=params,
-                        timeout=30,
-                    )
+                    response = self._session().request(method, url, timeout=30, **kw)
                 except requests.Timeout:
                     self.limiter.throttled()
                     continue
@@ -298,9 +293,13 @@ class WebamiClient:
                 self._local.s = None
                 continue
             response.raise_for_status()
-            self.limiter.success(time.monotonic() - start)
-            return response.content.decode("utf-8", errors="replace")
+            self.limiter.success()
+            return response
         raise RuntimeError("WebAMI: throttled or session rejected")
+
+    def _get(self, path: str, params: dict | None = None) -> str:
+        url = path if path.startswith("http") else f"{self.base}{path}"
+        return self._request("GET", url, params=params).content.decode("utf-8", errors="replace")
 
     def list_new_orders(self, known: set[str], redo: set[str] = frozenset()) -> list[dict]:
         """Newest-first pages; stops once a page has nothing new."""
@@ -326,35 +325,19 @@ class WebamiClient:
         return data
 
     def fetch_price(self, upc: str) -> float | None:
-        for _ in range(3):
-            with self.limiter:
-                start = time.monotonic()
-                try:
-                    response = self._session().post(
-                        f"{self.base}/ajax/priceavail",
-                        data={"ids": upc},
-                        headers={
-                            "Accept": "application/json, text/javascript, */*; q=0.01",
-                            "Content-Type": "application/x-www-form-urlencoded",
-                            "X-Requested-With": "XMLHttpRequest",
-                            "Origin": self.base,
-                        },
-                        timeout=30,
-                    )
-                except requests.Timeout:
-                    self.limiter.throttled()
-                    continue
-            if response.status_code in (429, 503):
-                self.limiter.throttled(float(response.headers.get("Retry-After", 0) or 0))
-                continue
-            response.raise_for_status()
-            self.limiter.success(time.monotonic() - start)
-            data = response.json()
-            if data and data[0].get("Price"):
-                return _money(str(data[0]["Price"]))
-            return None
+        data = self._request(
+            "POST", f"{self.base}/ajax/priceavail",
+            data={"ids": upc},
+            headers={
+                "Accept": "application/json, text/javascript, */*; q=0.01",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "X-Requested-With": "XMLHttpRequest",
+                "Origin": self.base,
+            }).json()
+        if data and data[0].get("Price"):
+            return _money(str(data[0]["Price"]))
         return None
-
+    
     def search_upc(self, upc: str) -> list[dict]:
         return parse_search(self._get(
             "https://ac.aent-m.com/api/s24ac", {"q": upc, "mod": "AP", "tid": 1}))

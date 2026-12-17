@@ -41,6 +41,15 @@ def _fuzzy_score(title, artist, t: str, v: str) -> float:
     return (ts + vs) / (bool(t) + bool(v))
 
 
+def _fuzzy_ok(t: str, v: str) -> bool:
+    return len(norm(t)) >= 2 or len(norm(v)) >= 2
+
+
+def _top(out: list[dict], limit: int) -> list[dict]:
+    out.sort(key=lambda x: -x["score"])
+    return out[:limit]
+
+
 def good_match(s_title, s_vendor, w_title, w_artist, amap=None) -> bool:
     amap = alias_map() if amap is None else amap
     return (norm(canon(s_vendor, amap)) == norm(canon(w_artist, amap))
@@ -319,8 +328,7 @@ def shopify_candidates(w: dict, limit: int = 5) -> list[dict]:
         vs = sim(canon(p["vendor"], amap), wv)
         if ts >= 0.6 and vs >= 0.6:
             out.append({**p, "score": ts + vs})
-    out.sort(key=lambda x: -x["score"])
-    out = out[:limit]
+    out = _top(out, limit)
     for p in out:
         p["variants"] = _variants(conn, p["product_id"])
     return out
@@ -342,7 +350,7 @@ def search_shopify(q: str, limit: int = 15) -> list[dict]:
 def fuzzy_shopify(title: str, vendor: str = "", type: str = "", used: bool = False, limit: int = 8) -> list[dict]:
     conn = get_conn()
     t, v = simplify(title), vendor or ""
-    if len(norm(t)) < 2 and len(norm(v)) < 2:
+    if not _fuzzy_ok(t, v):
         return []
     out = []
     where = "where 1=1"
@@ -355,15 +363,14 @@ def fuzzy_shopify(title: str, vendor: str = "", type: str = "", used: bool = Fal
         score = _fuzzy_score(p["title"], p["vendor"], t, v)
         if score >= 0.5:
             out.append({**p, "score": score})
-    out.sort(key=lambda x: -x["score"])
-    out = out[:limit]
+    out = _top(out, limit)
     for p in out:
         p["variants"] = _variants(conn, p["product_id"])
     return out
 
 def fuzzy_webami(title: str, vendor: str = "", type: str = "", limit: int = 8) -> list[dict]:
     t, v = simplify(title), vendor or ""
-    if len(norm(t)) < 2 and len(norm(v)) < 2:
+    if not _fuzzy_ok(t, v):
         return []
     amap = alias_map()
     out = []
@@ -376,8 +383,7 @@ def fuzzy_webami(title: str, vendor: str = "", type: str = "", limit: int = 8) -
         score = _fuzzy_score(w["title"], canon(w["artist"], amap), t, v)
         if score >= 0.5:
             out.append({**w, "score": score})
-    out.sort(key=lambda x: -x["score"])
-    out = out[:limit]
+    out = _top(out, limit)
     for w in out:
         w["suggested"] = suggest_parts(w)
         w["canon_artist"] = canon(w["artist"], amap)

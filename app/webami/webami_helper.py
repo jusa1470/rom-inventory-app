@@ -106,10 +106,19 @@ def to_lbs(w, unit):
     return None if w is None else round(w * _LBS.get((unit or "").lower(), 1), 4)
 
 
-def with_inch(fmt, color):
+def clean_genre(g: str) -> str:
+    return re.sub(r"\s*,\s*(?:&\s*)?", "/", g).strip()
+
+
+def inch_of(fmt):
     m = re.search(r'\b(\d+)\s*(?:"|”|in\b|-?inch)', fmt or "", re.I)
-    if not (m and "single" in (fmt or "").lower()):
+    return f"{m.group(1)}-inch" if m and "single" in (fmt or "").lower() else None
+
+
+def with_inch(fmt, color):
+    inch = inch_of(fmt)
+    if not inch:
         return color
-    pre = f"{m.group(1)}-inch Single"
+    pre = f"{inch} Single"
     c = (color or "").strip()
     return pre if not c or c.lower() == "none" else f"{pre}, {c}"

@@ -45,3 +45,6 @@ TODO:
 - add default tags for variants
 - add tracklist
 
+now give me inefficient parts with fixes
+now give me structure parts with fixes
+are there still bugs?

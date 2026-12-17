@@ -47,38 +47,38 @@ BULK_VARIANT_MF: list[tuple[str, str, str]] = [
 ]
 
 
-def bulk_products_query(cfg: dict, search: str | None = None) -> str:
-    """Bulk-operation query: no variables or pagination args are allowed, so the
-    metafield namespace/keys are inlined."""
+_PRODUCT_FIELDS = ("id title vendor status tags handle createdAt updatedAt productType "
+                   "category { id name }")
+_VARIANT_FIELDS = "id title price taxable inventoryQuantity barcode"
+_INVENTORY = ("inventoryItem { id unitCost { amount } "
+              "measurement { weight { value unit } } }")
 
-    def mf(alias: str, ns_col: str, key_col: str) -> str:
+
+def _mf_fields(cfg: dict, entries: list[tuple[str, str, str]]) -> str:
+    out = []
+    for alias, ns_col, key_col in entries:
         for col in (ns_col, key_col):
             if not cfg.get(col):
                 raise ValueError(f"Missing value for {col}")
-        return (
-            f"{alias}: metafield(namespace: {json.dumps(cfg[ns_col])}, "
-            f"key: {json.dumps(cfg[key_col])}) {{ value }}"
-        )
+        out.append(f"{alias}: metafield(namespace: {json.dumps(cfg[ns_col])}, "
+                   f"key: {json.dumps(cfg[key_col])}) {{ value }}")
+    return " ".join(out)
 
-    product_mf = " ".join(mf(*e) for e in BULK_PRODUCT_MF)
-    variant_mf = " ".join(mf(*e) for e in BULK_VARIANT_MF)
+
+def bulk_products_query(cfg: dict, search: str | None = None) -> str:
+    """Bulk queries allow no variables/pagination args, so metafield keys are inlined."""
     args = f"(query: {json.dumps(search)})" if search else ""
     return f"""{{
   products{args} {{
     edges {{ node {{
-      id title vendor status tags handle createdAt updatedAt productType
-      category {{ id name }}
-      {product_mf}
+      {_PRODUCT_FIELDS}
+      {_mf_fields(cfg, BULK_PRODUCT_MF)}
       media {{ edges {{ node {{ id preview {{ image {{ url }} }} }} }} }}
       variants {{ edges {{ node {{
-        id title price taxable inventoryQuantity barcode
-        {variant_mf}
+        {_VARIANT_FIELDS}
+        {_mf_fields(cfg, BULK_VARIANT_MF)}
         media {{ edges {{ node {{ id }} }} }}
-        inventoryItem {{
-          id
-          unitCost {{ amount }}
-          measurement {{ weight {{ value unit }} }}
-        }}
+        {_INVENTORY}
       }} }} }}
     }} }}
   }}
@@ -226,16 +226,14 @@ mutation SetMf($metafields: [MetafieldsSetInput!]!) {
 }
 """
 
-def product_query(cfg):
-    mf = lambda es: " ".join(
-        f"{a}: metafield(namespace: {json.dumps(cfg[n])}, key: {json.dumps(cfg[k])}) {{ value }}"
-        for a, n, k in es)
+def product_query(cfg: dict) -> str:
     return f"""query($id: ID!) {{ product(id: $id) {{
-      id title vendor status tags handle createdAt updatedAt productType category {{ id name }}
-      {mf(BULK_PRODUCT_MF)}
+      {_PRODUCT_FIELDS}
+      {_mf_fields(cfg, BULK_PRODUCT_MF)}
       media(first: 3) {{ nodes {{ id preview {{ image {{ url }} }} }} }}
       variants(first: 100) {{ nodes {{
-        id title price taxable inventoryQuantity barcode {mf(BULK_VARIANT_MF)}
+        {_VARIANT_FIELDS}
+        {_mf_fields(cfg, BULK_VARIANT_MF)}
         media(first: 1) {{ nodes {{ id }} }}
-        inventoryItem {{ id unitCost {{ amount }} measurement {{ weight {{ value unit }} }} }}
+        {_INVENTORY}
       }} }} }} }}"""

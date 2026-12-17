@@ -22,15 +22,6 @@ def save_discogs_product(product):
             f"{', '.join([f'{col}=excluded.{col}' for col in _COLS[1:]])}",
             tuple(product[col] for col in _COLS),
         )
-        
-def get_discogs_product(title, artist):
-    """Retrieve a discogs product from the database by title and artist."""
-    with transaction() as conn:
-        row = conn.execute(
-            "SELECT * FROM discogs_products WHERE title=? AND (artist=? OR anv=?)",
-            (title, artist, artist),
-        ).fetchone()
-        return dict(zip(_COLS, row)) if row else None
     
 def get_discogs_genres(title, artist):
     """Retrieve the genres of a discogs product from the database by title and artist."""
