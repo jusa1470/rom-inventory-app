@@ -56,14 +56,16 @@ def match_score(p: dict, w: dict) -> tuple[float, bool]:
 
 # ── order item resolution / product storage ──────────────────────────
 
-def get_unresolved_items(include_stale: bool = False) -> list[dict]:
-    sql = ("SELECT upc, sku, href, title, artist, format, price FROM webami_order_items "
-           "WHERE product_id IS NULL GROUP BY COALESCE(upc, sku, href)")
-    if include_stale:
-        sql += (" UNION ALL "
-                "SELECT p.upc, p.sku, p.href, p.title, p.artist, p.product_type AS format, p.price "
-                "FROM webami_products p WHERE p.stale=1")
-    return rows(get_conn().execute(sql).fetchall())
+def get_unresolved_items(since: str | None = None) -> list[dict]:
+    sql = ("SELECT i.upc, i.sku, i.href, i.title, i.artist, i.format, i.price "
+           "FROM webami_order_items i JOIN webami_orders o ON o.guid=i.order_guid "
+           "WHERE i.product_id IS NULL")
+    params = []
+    if since:
+        sql += " AND o.submitted_at >= ?"
+        params = [since]
+    sql += " GROUP BY COALESCE(i.upc, i.sku, i.href)"
+    return rows(get_conn().execute(sql, params).fetchall())
 
 
 def save_webami_product(data: dict, extra_ids=(), update: bool = True) -> int:
@@ -388,3 +390,41 @@ def merge_webami(keep: int, drop: int) -> None:
         c.execute("UPDATE OR IGNORE webami_product_ids SET product_id=? WHERE product_id=?", (keep, drop))
         c.execute("UPDATE webami_order_items SET product_id=? WHERE product_id=?", (keep, drop))
         c.execute("DELETE FROM webami_products WHERE id=?", (drop,))
+
+
+def get_refresh_targets(before: str | None = None) -> list[dict]:
+    sql = "SELECT id, upc, href, title, artist, product_type AS format FROM webami_products"
+    if before:
+        return rows(get_conn().execute(
+            sql + " WHERE last_synced IS NULL OR last_synced < ?", (before,)).fetchall())
+    return rows(get_conn().execute(sql).fetchall())
+
+
+def refresh_webami_product(wid: int, data: dict) -> bool:
+    """Update product from fresh data. If another product holds the new UPC, merge it in
+    (all UPCs kept as aliases). Returns True if merged."""
+    conn = get_conn()
+    if not conn.execute("SELECT 1 FROM webami_products WHERE id=?", (wid,)).fetchone():
+        return False
+    upc = data.get("upc")
+    r = upc and conn.execute(
+        "SELECT product_id FROM webami_product_ids WHERE kind='upc' AND value=?", (upc,)).fetchone()
+    other = r[0] if r and r[0] != wid else None
+    if other:
+        merge_webami(wid, other)
+    vals = {c: data[c] for c in _COLS if data.get(c) is not None}
+    vals["fingerprint"] = fingerprint(data)
+    sets = ", ".join(f"{k}=?" for k in vals)
+    with transaction() as c:
+        c.execute(f"UPDATE webami_products SET {sets}, stale=0, last_synced=datetime('now') "
+                  "WHERE id=?", [*vals.values(), wid])
+        for kind in ("wmsid", "upc", "sku"):
+            if data.get(kind):
+                c.execute(
+                    "INSERT INTO webami_product_ids (product_id, kind, value) VALUES (?,?,?) "
+                    "ON CONFLICT(kind, value) DO UPDATE SET last_seen=datetime('now')",
+                    (wid, kind, data[kind]))
+        if upc:
+            c.execute("UPDATE webami_order_items SET product_id=? "
+                      "WHERE product_id IS NULL AND upc=?", (wid, upc))
+    return other is not None

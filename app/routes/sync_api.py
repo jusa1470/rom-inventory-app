@@ -10,6 +10,10 @@ router = APIRouter(
     prefix="/api/sync", tags=["sync"], dependencies=[Depends(require_session)]
 )
 
+_DATE = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+_WM = ("webami_username", "webami_password")
+
+
 def _launch(creds, need, name, fn, *args, also=()):
     if not all(creds.get(k) for k in need):
         raise HTTPException(400, "Credentials not configured")
@@ -17,7 +21,6 @@ def _launch(creds, need, name, fn, *args, also=()):
         raise HTTPException(409, f"{name} job already running")
     return {"job_id": jobs.start(name, fn, *args)}
 
-_WM = ("webami_username", "webami_password")
 
 # Shopify
 
@@ -32,7 +35,8 @@ def start_shopify_sync(full: bool = False, creds: dict = Depends(get_creds)):
 @router.post("/webami")
 def start_webami_sync(creds: dict = Depends(get_creds)):
     return _launch(creds, _WM, "WebAMI Sync", jobs.run_webami_sync,
-               config.WEBAMI_BASE_URL, creds["webami_username"], creds["webami_password"])
+               config.WEBAMI_BASE_URL, creds["webami_username"], creds["webami_password"],
+               also=("WebAMI Products", "WebAMI Refresh"))
 
 
 @router.get("/webami-stats")
@@ -68,10 +72,18 @@ def get_sync_log(limit: int = Query(15, ge=1, le=200)):
 # Webami
 
 @router.post("/webami-products")
-def start_webami_resolve(refetch: bool = False, update: bool = False, creds: dict = Depends(get_creds)):
+def start_webami_resolve(rebuild: bool = False, since: str | None = _DATE,
+                         creds: dict = Depends(get_creds)):
     return _launch(creds, _WM, "WebAMI Products", jobs.run_webami_resolve,
                config.WEBAMI_BASE_URL, creds["webami_username"], creds["webami_password"],
-               refetch, update, also=("WebAMI Sync",))
+               rebuild, since, also=("WebAMI Sync", "WebAMI Refresh"))
+
+
+@router.post("/webami-refresh")
+def start_webami_refresh(before: str | None = _DATE, creds: dict = Depends(get_creds)):
+    return _launch(creds, _WM, "WebAMI Refresh", jobs.run_webami_refresh,
+               config.WEBAMI_BASE_URL, creds["webami_username"], creds["webami_password"],
+               before, also=("WebAMI Sync", "WebAMI Products"))
 
 
 @router.post("/prices")

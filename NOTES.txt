@@ -40,13 +40,8 @@ TODO:
 - webami sync still slow regarless of worker increase
 - on Review Missing Data, after push, if i click around the progress of the push is gone - should we 
     keep that or prevent moving away from page?
-- on stale webami products, the images fail
-- webami sync buttons need to be clearer
 - switch to remote db
     - ask Claude for recs between Turso, Supabase, Neon
 - add default tags for variants
-- add description to missing (only for some products and for all variants but optional)
-- add time to endpoint logs
-- on matching with no upc suggestion, show variant title
-
+- add tracklist
 

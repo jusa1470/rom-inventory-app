@@ -224,19 +224,21 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (kind, ref)
     );
 
-    CREATE INDEX IF NOT EXISTS idx_products_title       ON shopify_products(title);
-    CREATE INDEX IF NOT EXISTS idx_products_upc         ON shopify_products(upc);
-    CREATE INDEX IF NOT EXISTS idx_variants_product     ON shopify_variants(product_id);
-    CREATE INDEX IF NOT EXISTS idx_variants_upc         ON shopify_variants(upc);
-    CREATE INDEX IF NOT EXISTS idx_images_product       ON shopify_images(product_id);
-    CREATE INDEX IF NOT EXISTS idx_webami_items_order   ON webami_order_items(order_guid);
-    CREATE INDEX IF NOT EXISTS idx_webami_items_upc     ON webami_order_items(upc);
-    CREATE INDEX IF NOT EXISTS idx_webami_products_fp   ON webami_products(fingerprint);
-    CREATE INDEX IF NOT EXISTS idx_webami_products_upc  ON webami_products(upc);
-    CREATE INDEX IF NOT EXISTS idx_webami_ids_product   ON webami_product_ids(product_id);
-    CREATE INDEX IF NOT EXISTS idx_webami_items_prod    ON webami_order_items(product_id);
-    CREATE INDEX IF NOT EXISTS idx_price_checks_status  ON price_checks(status);
-    CREATE INDEX IF NOT EXISTS idx_receipts_order ON receipts(order_guid, upc);
+    CREATE INDEX IF NOT EXISTS idx_products_title           ON shopify_products(title);
+    CREATE INDEX IF NOT EXISTS idx_products_upc             ON shopify_products(upc);
+    CREATE INDEX IF NOT EXISTS idx_variants_product         ON shopify_variants(product_id);
+    CREATE INDEX IF NOT EXISTS idx_variants_upc             ON shopify_variants(upc);
+    CREATE INDEX IF NOT EXISTS idx_images_product           ON shopify_images(product_id);
+    CREATE INDEX IF NOT EXISTS idx_webami_items_order       ON webami_order_items(order_guid);
+    CREATE INDEX IF NOT EXISTS idx_webami_items_upc         ON webami_order_items(upc);
+    CREATE INDEX IF NOT EXISTS idx_webami_products_fp       ON webami_products(fingerprint);
+    CREATE INDEX IF NOT EXISTS idx_webami_products_upc      ON webami_products(upc);
+    CREATE INDEX IF NOT EXISTS idx_webami_ids_product       ON webami_product_ids(product_id);
+    CREATE INDEX IF NOT EXISTS idx_webami_items_prod        ON webami_order_items(product_id);
+    CREATE INDEX IF NOT EXISTS idx_webami_items_sku         ON webami_order_items(sku);
+    CREATE INDEX IF NOT EXISTS idx_webami_items_pid_null    ON webami_order_items(product_id) WHERE product_id IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_price_checks_status      ON price_checks(status);
+    CREATE INDEX IF NOT EXISTS idx_receipts_order           ON receipts(order_guid, upc);
     
     CREATE VIEW IF NOT EXISTS shopify_upcs AS
         SELECT upc, product_id, NULL AS variant_id, 'product' AS source

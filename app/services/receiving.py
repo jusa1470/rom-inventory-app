@@ -77,7 +77,7 @@ def _view(r: dict) -> dict:
     return pl
 
 
-def _apply(client, cfg, r: dict, pl: dict, cost: float | None, titles: bool = False, dc=None):
+def _apply(client, cfg, r: dict, pl: dict, cost: float | None, titles: bool = False, dc=None, wc=None):
     guid, upc, qty = r["order_guid"], r["upc"], r["qty"]
     if pl["action"] in ("update", "map"):
         v = db.get_variant(pl["variant_id"])
@@ -100,7 +100,7 @@ def _apply(client, cfg, r: dict, pl: dict, cost: float | None, titles: bool = Fa
         db.drop_from_match_cache(v["variant_id"])
         db.log_receipt(guid, upc, qty, v["variant_id"])
         return pl["action"]
-    wp = _wp(guid, upc)
+    wp = _fresh(_wp(guid, upc), wc)
     if not wp:
         raise RuntimeError("No synced WebAMI product for this item (run Fetch products)")
     p, variant = _build(wp, upc, qty, dc)
@@ -120,3 +120,17 @@ def _apply(client, cfg, r: dict, pl: dict, cost: float | None, titles: bool = Fa
     db.add_local_variants(pid, [variant], made)
     db.log_receipt(guid, upc, qty, made[0]["id"])
     return pl["action"]
+
+
+def _fresh(wp, wc):
+    if wc and wp and wp.get("stale"):
+        href = wp.get("href") or f"/{wp['upc']}"
+        try:
+            p = wc.fetch_product(href)
+            if p.get("title"):
+                db.save_webami_product({**p, "href": href}, [("upc", wp["upc"])])
+                return db.get_webami_product_by_id(wp["id"])
+        except Exception:
+            pass
+        return {**wp, "image_url": None}
+    return wp

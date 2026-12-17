@@ -18,8 +18,8 @@ def run_webami_sync(job_id: str, base_url: str, username: str, password: str) ->
         raise
 
 
-def _resolve(client: WebamiClient, job_id: str, include_stale: bool = False) -> int:
-    pending = db.get_unresolved_items(include_stale)
+def _resolve(client: WebamiClient, job_id: str, since: str | None = None) -> int:
+    pending = db.get_unresolved_items(since)
     update(job_id, total=len(pending), progress=0, unit="order items", message=f"Resolving {len(pending)} order items…")
     errors = done = 0
 
@@ -78,7 +78,7 @@ def _resolve(client: WebamiClient, job_id: str, include_stale: bool = False) -> 
                         "title": i["title"], "artist": i["artist"],
                         "product_type": i["format"], "upc": i["upc"],
                         "sku": i["sku"], "price": i["price"], "href": i["href"],
-                    }, extra, update=False, use_fingerprint=True)
+                    }, extra, update=False)
             except Exception:
                 errors += 1
                 logger.exception("Error resolving WebAMI product %s", i["upc"])
@@ -121,15 +121,14 @@ def _sync(job_id, base_url, username, password) -> dict:
     return {"status": status, "synced": synced, "errors": errors}
 
 
-def run_webami_resolve(job_id: str, base_url: str, username: str, password: str, refetch: bool = False, update_existing: bool = False) -> dict:
+def run_webami_resolve(job_id: str, base_url: str, username: str, password: str,
+                       rebuild: bool = False, since: str | None = None) -> dict:
     try:
         client = WebamiClient(base_url, username, password)
-        if refetch:
+        if rebuild:
             update(job_id, message="Clearing WebAMI products…")
             db.reset_webami_products()
-        elif update_existing:
-            db.mark_all_stale()
-        errors = _resolve(client, job_id, refetch or update_existing)
+        errors = _resolve(client, job_id, None if rebuild else since)
     except Exception as exc:
         db.log_sync("webami_resolve", "error", str(exc))
         raise
@@ -137,3 +136,85 @@ def run_webami_resolve(job_id: str, base_url: str, username: str, password: str,
     db.log_sync("webami_resolve", status, f"errors:{errors}")
     update(job_id, message=f"{status.capitalize()} - {errors} errors")
     return {"status": status, "synced": db.get_webami_stats()["products"], "errors": errors}
+
+
+def run_webami_refresh(job_id: str, base_url: str, username: str, password: str,
+                       before: str | None = None) -> dict:
+    try:
+        client = WebamiClient(base_url, username, password)
+        targets = db.get_refresh_targets(before)
+        total = len(targets)
+        update(job_id, total=total, progress=0, unit="products",
+               message=f"Refreshing {total} products…")
+        st = {"done": 0, "found": 0, "merged": 0, "missing": 0, "errors": 0}
+
+        def page(href):
+            try:
+                p = client.fetch_product(href)
+                return p if p.get("title") else None
+            except Exception:
+                logger.warning("WebAMI refresh fetch failed: %s", href, exc_info=True)
+                return None
+
+        def direct(t):
+            for href in dict.fromkeys(h for h in (f"/{t['upc']}" if t["upc"] else None, t["href"]) if h):
+                p = page(href)
+                if p:
+                    return p, href
+            return None, None
+
+        def search(t):
+            art = t["artist"] or ""
+            for fn in (lambda: client.search_upc(t["upc"]) if t["upc"] else [],
+                       lambda: client.search_site(t["title"], art, t["format"])):
+                try:
+                    res = fn()
+                except Exception:
+                    continue
+                u = find_match(res, t["title"], art, t["format"])
+                if u and (p := page(f"/{u}")):
+                    return p, f"/{u}"
+            return None, None
+
+        def run(fn, items, last):
+            missed = []
+            with ThreadPoolExecutor(config.WEBAMI_WORKERS_MAX) as pool:
+                futs = {pool.submit(fn, t): t for t in items}
+                for fut in as_completed(futs):
+                    if is_cancelled(job_id):
+                        for f in futs:
+                            f.cancel()
+                        return None
+                    t = futs[fut]
+                    try:
+                        p, href = fut.result()
+                        if p:
+                            st["merged"] += db.refresh_webami_product(t["id"], {**p, "href": href})
+                            st["found"] += 1
+                            st["done"] += 1
+                        elif last:
+                            st["missing"] += 1
+                            st["done"] += 1
+                        else:
+                            missed.append(t)
+                    except Exception:
+                        st["errors"] += 1
+                        st["done"] += 1
+                        logger.exception("Error refreshing WebAMI product %s", t["id"])
+                    update(job_id, progress=st["done"], workers=client.limiter.limit,
+                           message=f"Refreshed {st['done']} of {total}…")
+            return missed
+
+        missed = run(direct, targets, False)
+        if missed and not is_cancelled(job_id):
+            update(job_id, message=f"Searching for {len(missed)} not found…")
+            run(search, missed, True)
+    except Exception as exc:
+        db.log_sync("webami_refresh", "error", str(exc))
+        raise
+    status = final_status(job_id, st["errors"])
+    db.log_sync("webami_refresh", status,
+                f"synced:{st['found']} merged:{st['merged']} notfound:{st['missing']} errors:{st['errors']}")
+    update(job_id, message=f"{status.capitalize()} - {st['found']} updated, "
+                           f"{st['merged']} merged, {st['missing']} not found")
+    return {"status": status, "synced": st["found"], "errors": st["errors"]}

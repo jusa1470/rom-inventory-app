@@ -11,6 +11,7 @@ const LOG_NAMES = {
   shopify_sync: 'Shopify product sync',
   webami_sync: 'WebAMI order sync',
   webami_resolve: 'WebAMI product fetch',
+  webami_refresh: 'WebAMI product refresh',
   price_check: 'Price check',
   discogs_dump: 'Discogs dump import',
 };
@@ -20,8 +21,10 @@ const fmtSecs = s => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` 
 const SYNCS = [
   { key: 'shopify', name: 'Shopify Sync', url: '/api/sync/shopify', unit: 'products', full: true,
     meta: 'Sync: pull products changed since the last sync. Full sync: re-download everything and remove products deleted in Shopify.' },
-  { key: 'webami', name: 'WebAMI Sync', url: '/api/sync/webami', unit: 'orders',
-    meta: 'Sync: download new orders, then look up their products. Fetch products: look up items still unmatched. Update existing: re-fetches all products and updates existing. Re-fetch all: delete and rebuild every WebAMI product (slow).' },
+  { key: 'webami', name: 'WebAMI Sync', url: '/api/sync/webami', unit: 'orders', label: 'Sync orders',
+    meta: 'Sync orders: pull new orders and their products. Fetch missing: look up order items with no WebAMI product. Refresh all: re-pull every product, keeping local data if not found. Rebuild: delete all and re-fetch. Date (optional): Fetch missing = orders since; Refresh all = products not pulled since. Blank = all.' },
+  { key: 'webami-refresh', name: 'WebAMI Refresh', url: '/api/sync/webami-refresh',
+    unit: 'products', hidden: true },
   { key: 'webami-products', name: 'WebAMI Products', url: '/api/sync/webami-products',
     unit: 'order items', hidden: true },
   { key: 'prices', name: 'Price Check', url: '/api/sync/prices', unit: 'variants',
@@ -75,9 +78,10 @@ export class DashboardPage {
             </div>
             <div class="sync-actions">
               <button class="btn btn-primary" id="btn-${s.key}">${s.label || (s.key !== 'prices' ? 'Sync Recent' : 'Pull Prices')}</button>
-              ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-products">Fetch products</button>' : ''}
-              ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-update">Update existing</button>' : ''}
-              ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-refetch">Re-fetch all</button>' : ''}
+              ${s.key === 'webami' ? '<input type="date" class="input" id="webami-since" title="Blank = all" style="width:150px">' : ''}
+              ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-products">Fetch missing</button>' : ''}
+              ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-update">Refresh all</button>' : ''}
+              ${s.key === 'webami' ? '<button class="btn btn-ghost" id="btn-webami-refetch">Rebuild</button>' : ''}
               ${s.full ? `<button class="btn btn-ghost" id="btn-full-${s.key}">Full sync</button>` : ''}
               <button class="btn btn-ghost btn-sm" id="btn-cancel-${s.key}" style="display:none">Cancel</button>
             </div>
@@ -95,12 +99,15 @@ export class DashboardPage {
     });
     const wp = SYNCS.find(s => s.key === 'webami-products');
     const wm = SYNCS.find(s => s.key === 'webami');
-    this.$('btn-webami-products').addEventListener('click', () => this._start(wp, false, wm));
+    const wr = SYNCS.find(s => s.key === 'webami-refresh');
+    const since = () => this.$('webami-since').value;
+    this.$('btn-webami-products').addEventListener('click', () =>
+      this._start({ ...wp, qs: since() && `?since=${since()}` }, false, wm));
     this.$('btn-webami-update').addEventListener('click', () =>
-      this._start({ ...wp, update: true }, false, wm));
+      this._start({ ...wr, qs: since() && `?before=${since()}` }, false, wm));
     this.$('btn-webami-refetch').addEventListener('click', async () => {
-      if (!await Dialog.confirm('Delete all WebAMI products and re-fetch them from WebAMI?', { danger: true })) return;
-      this._start({ ...wp, refetch: true }, false, wm);
+      if (!await Dialog.confirm('Are you sure? This deletes ALL WebAMI products and rebuilds them from WebAMI. Products no longer on WebAMI will be lost.', { danger: true, ok: 'Delete & rebuild' })) return;
+      this._start({ ...wp, qs: '?rebuild=true' }, false, wm);
     });
 
     await Promise.all([this._loadStats(), this._loadLog()]);
@@ -147,9 +154,7 @@ export class DashboardPage {
 
   async _start(s, full, ui = s) {
     try {
-      const { job_id } = await API.post(s.full ? `${s.url}?full=${full}` : s.url
-        + (s.refetch ? `?refetch=true` : s.update ? `?update=true` : ``)
-      );
+      const { job_id } = await API.post(s.full ? `${s.url}?full=${full}` : s.url + (s.qs || ''));
       await this._follow(ui, job_id, s);
     } catch (e) {
       if (e.status === 409) {
@@ -164,7 +169,7 @@ export class DashboardPage {
   async _resumeRunning(s) {
     try {
       const { jobs } = await API.get('/api/sync/running');
-      const job = jobs.find(j => j.name === s.name || (s.key === 'webami' && j.name === 'WebAMI Products'));
+      const job = jobs.find(j => j.name === s.name || (s.key === 'webami' && ['WebAMI Products', 'WebAMI Refresh'].includes(j.name)));
       if (job && !this._destroyed && !this._jobs[s.key]) await this._follow(s, job.id);
     } catch (_) { /* non-critical */ }
   }

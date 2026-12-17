@@ -59,10 +59,6 @@ def _mfs(f: dict, entries: list, cfg: dict) -> list[dict]:
     return out
 
 
-def get_product(self, pid, cfg):
-    return self.gql(product_query(cfg), {"id": f"gid://shopify/Product/{pid}"}).get("product")
-
-
 class ShopifyClient:
     def __init__(self, store: str, token: str):
         self.version: str = config.SHOPIFY_API_VERSION
@@ -507,3 +503,7 @@ class ShopifyClient:
         if "weight" in f:
             inv["measurement"] = {"weight": {"value": f["weight"], "unit": "POUNDS"}}
         return inv
+
+
+    def get_product(self, pid, cfg):
+        return self.gql(product_query(cfg), {"id": f"gid://shopify/Product/{pid}"}).get("product")

@@ -54,6 +54,10 @@ def spa(path: str):
 
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True,
+    log_cfg = uvicorn.config.LOGGING_CONFIG
+    log_cfg["formatters"]["access"]["fmt"] = (
+        '%(asctime)s %(levelprefix)s %(client_addr)s - "%(request_line)s" %(status_code)s')
+    log_cfg["formatters"]["default"]["fmt"] = '%(asctime)s %(levelprefix)s %(message)s'
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True, log_config=log_cfg,
                 reload_excludes=["static", "inventory.db", "node_modules", "__pycache__",
                                  ".venv"])

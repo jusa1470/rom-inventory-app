@@ -9,7 +9,7 @@ from app.routes.sync_api import sync_after_push
 from app.services.conflicts import ask, dup_variant, guard_receipt, refresh
 from app.services.conflicts import dup_new
 from app.services.receiving import _apply, _build, _left, _plan, _view, _wp
-from app.routes.common import discogs, shopify
+from app.routes.common import discogs, shopify, webami
 
 
 router = APIRouter(
@@ -133,7 +133,7 @@ def queue_clear():
 def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
         return {"ok": True, "dry_run": True, "errors": []}
-    client, cfg, dc = shopify(creds), db.get_config(), discogs(creds)
+    client, cfg, dc, wc = shopify(creds), db.get_config(), discogs(creds), webami(creds)
     updated = variants = created = 0
     errors, conflicts, changes, res_ = [], [], [], body.resolutions
     for r in db.rq_list():
@@ -168,7 +168,7 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
                 db.rq_set(r["order_guid"], r["upc"], 0)
             if state != "push":
                 continue
-            res = _apply(client, cfg, r, pl, cost, titles, dc)
+            res = _apply(client, cfg, r, pl, cost, titles, dc, wc)
         except Exception as e:
             errors.append(f"{r['upc']}: {e}")
             continue

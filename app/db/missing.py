@@ -22,9 +22,11 @@ FIELDS = {
                  "AND i.media_id=v.media_id AND COALESCE(i.url,'')!='')",
         "price": _NUM("v.price"), "cost": _NUM("v.cost"), "weight": f"({_NUM('v.weight')} OR {_E('v.weight_unit')})",
         "release_date": _E("v.release_date"), "upc": _E("v.upc"),
+        "description": _E("v.description"), "variant_tags": _E("v.variant_tags"),
     },
 }
-OPTIONAL = {"products": {"genres", "image", "weight", "upc"}, "variants": {"image"}}
+OPTIONAL = {"products": {"genres", "image", "weight", "upc"},
+            "variants": {"image", "description", "variant_tags"}}
 _IDX: dict = {"key": None, "data": None}
 _cache: dict = {"key": None, "items": None}
 
@@ -168,7 +170,7 @@ def _product_sug(r, sug, tags, cat, ptype):
 
 def _optional(kind, is_media, used_row) -> list[str]:
     if kind == "variants":
-        return ["image"]
+        return ["image", "description", "variant_tags"]
     if not is_media:
         return ["image", "weight", "upc"]
     return ["image", "cost"] if used_row else ["image", "genres"]

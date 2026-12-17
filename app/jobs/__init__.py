@@ -10,7 +10,7 @@ from app.jobs.tracker import (
     start,
     update,
 )
-from app.jobs.webami_sync import run_webami_sync, run_webami_resolve
+from app.jobs.webami_sync import run_webami_sync, run_webami_resolve, run_webami_refresh
 
 __all__: list[str] = [
     # Discogs job functions
@@ -22,5 +22,5 @@ __all__: list[str] = [
     # Tracker job functions
     "cancel", "create", "get", "get_running", "is_cancelled", "start", "update",
     # Webami job functions
-    "run_webami_sync", "run_webami_resolve",
+    "run_webami_sync", "run_webami_resolve", "run_webami_refresh"
 ]

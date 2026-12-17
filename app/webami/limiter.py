@@ -8,7 +8,7 @@ class AdaptiveLimiter:
         start=4,
         lo=1,
         hi=12,
-        sample_seconds=10,
+        sample_seconds=3,
         min_sample_requests=20,
         improvement=0.05,
     ):
@@ -34,13 +34,18 @@ class AdaptiveLimiter:
 
     def __enter__(self):
         with self._cv:
-            while self.active >= self.limit:
-                self._cv.wait()
-            self.active += 1
+            while True:
+                now = time.monotonic()
 
-        wait = self._cool_until - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
+                if now < self._cool_until:
+                    self._cv.wait(timeout=self._cool_until - now)
+                    continue
+
+                if self.active < self.limit:
+                    self.active += 1
+                    return
+
+                self._cv.wait()
 
     def __exit__(self, *exc):
         with self._cv:
@@ -51,7 +56,9 @@ class AdaptiveLimiter:
         self._window_start = now
         self._window_requests = 0
 
-    def success(self, elapsed=None):
+    def success(self):
+        if self.lo == self.hi:
+            return
         with self._cv:
             now = time.monotonic()
             self._window_requests += 1
@@ -101,17 +108,20 @@ class AdaptiveLimiter:
 
     def throttled(self, retry_after=0):
         with self._cv:
+            now = time.monotonic()
+
             self.limit = max(self.lo, self.limit // 2)
 
             # Relearn the optimum after throttling
             self._best_limit = self.limit
             self._best_rate = 0.0
 
-            self._reset_window(time.monotonic())
+            self._reset_window(now)
 
+            # Apply cooldown globally; never shorten an existing cooldown
             self._cool_until = max(
                 self._cool_until,
-                time.monotonic() + max(retry_after, 2)
+                now + max(retry_after, 2)
             )
 
             self._cv.notify_all()

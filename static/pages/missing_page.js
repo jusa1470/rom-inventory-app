@@ -10,7 +10,8 @@ const FIELDS = {
     ["mismatch", "Mismatched"], ["price", "Price"], ["image", "Image"], ["upc", "UPC"],
     ["tags", "Tags"], ["cost", "Cost"], ["weight", "Weight (lbs)"]],
   variants: [["title", "Title"], ["image", "Image"], ["price", "Price"], ["cost", "Cost"],
-  ["weight", "Weight"], ["release_date", "Release date"], ["upc", "UPC"]],
+  ["weight", "Weight"], ["release_date", "Release date"], ["upc", "UPC"],
+  ["description", "Description"], ["variant_tags", "Variant tags"]],
 };
 const lab = (kind, f) => (FIELDS[kind].find(x => x[0] === f) || [, f])[1];
 const BASE = ["title", "vendor", "product_type", "type", "category", "mismatch"];

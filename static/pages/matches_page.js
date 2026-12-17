@@ -318,6 +318,7 @@ export class MatchesPage {
     const body = document.createElement("div");
     body.innerHTML = `
             <div class="muted">${esc(p.title)} — ${esc(p.vendor || "")}</div>
+            <div class="muted">${esc(p.variant_title || "")}</div>
             <div class="form-grid" style="margin-top:12px">
                 <div class="input-group"><label class="input-label">UPC</label>
                 <input class="input" name="upc"></div>
