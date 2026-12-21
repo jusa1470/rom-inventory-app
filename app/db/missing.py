@@ -1,10 +1,10 @@
 from app import config
-from app.db.artists import canon
+from app.db.artists import alias_map, canon
 from app.db.connection import get_conn, rows, transaction
 from app.db.discogs_products import genres_for
 from app.db.prices import sell_price
 from app.db.shopify_products import get_product_detail
-from app.db.webami_products import _index, suggest_local
+from app.db.webami_products import _index, cached_index, suggest_local
 from app.rules import is_used, media_sql, type_sql, used_sql
 from app.webami.webami_classify import suggest_parts, variant_title
 from app.webami.webami_helper import SHOPIFY_TYPE, to_lbs
@@ -152,9 +152,10 @@ def _get_idx(conn):
 
 
 def _local_match(r, ptype, pptype, cache):
-    idx = cache.get("idx") or cache.setdefault("idx", _get_idx(get_conn()))
+    idx = cached_index()
+    amap = cache.get("amap") or cache.setdefault("amap", alias_map())
     cands = suggest_local({"title": r["title"], "vendor": r["vendor"] or "", "type": ptype,
-                           "product_type": pptype, "variant_title": r["variant_title"]}, idx)
+                           "product_type": pptype, "variant_title": r["variant_title"]}, idx, amap)
     return cands[0] if cands else None
 
 

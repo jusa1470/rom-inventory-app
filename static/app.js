@@ -72,7 +72,7 @@ async function pollBanner() {
     b.style.display = jobs.length ? 'flex' : 'none';
   } catch (_) {}
   const f = document.getElementById('flag-btn');
-  if (f) try {
+  if (f && (pollBanner.n = (pollBanner.n || 0) + 1) % 6 === 1) try {
     const { items } = await API.get('/api/conflicts');
     f.textContent = `Conflicts (${items.length})`;
     f.style.display = items.length ? '' : 'none';
@@ -152,7 +152,7 @@ async function start() {
   clearInterval(autoSyncTimer);
   autoSyncTimer = setInterval(autoSync, AUTO_SYNC_MS);
   clearInterval(bannerTimer);
-  bannerTimer = setInterval(pollBanner, 1500);
+  bannerTimer = setInterval(pollBanner, 5000);
   window.onhashchange = () => navigate(location.hash);
   navigate(location.hash);
   API.get('/api/settings')

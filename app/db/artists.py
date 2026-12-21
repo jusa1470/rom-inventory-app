@@ -4,6 +4,7 @@ from app.db.connection import get_conn, rows, transaction
 
 
 _VARIOUS = {"various", "various artist", "various artists", "v/a", "v.a."}
+_amap: dict = {"key": None, "data": None}
 
 
 def list_aliases() -> list[dict]:
@@ -13,8 +14,13 @@ def list_aliases() -> list[dict]:
 
 
 def alias_map() -> dict[str, str]:
-    return {r[0]: r[1] for r in get_conn().execute(
-        "SELECT alias_norm, canonical FROM artist_aliases")}
+    c = get_conn()
+    k = tuple(c.execute("SELECT COUNT(*), MAX(rowid) FROM artist_aliases").fetchone())
+    if _amap["key"] != k:
+        _amap["data"] = {r[0]: r[1] for r in c.execute(
+            "SELECT alias_norm, canonical FROM artist_aliases")}
+        _amap["key"] = k
+    return _amap["data"]
 
 
 def canon(name, amap: dict | None = None) -> str:

@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app import db
 from app.auth import get_creds, require_session
+from app.db.connection import get_conn
 from app.routes.sync_api import sync_after_push
 from app.services.conflicts import ask, dup_variant, guard_receipt, refresh
 from app.services.conflicts import dup_new
@@ -67,7 +68,7 @@ def outstanding():
 
 @router.get("/queue/count")
 def queue_count():
-    return {"count": len(db.rq_list())}
+    return {"count": db.rq_count()}
 
 
 @router.get("/queue")

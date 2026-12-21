@@ -1,7 +1,7 @@
 from time import monotonic
 
 from app.db.artists import canon
-from app.db.connection import get_dump_conn, transaction
+from app.db.connection import get_conn, get_dump_conn, transaction
 from app.discogs.discogs_client import DiscogsRateLimit
 from app.webami.webami_helper import norm, simplify
 
@@ -25,22 +25,20 @@ def save_discogs_product(product):
     
 def get_discogs_genres(title, artist):
     """Retrieve the genres of a discogs product from the database by title and artist."""
-    with transaction() as conn:
-        row = conn.execute(
-            "SELECT genres FROM discogs_products WHERE title=? AND (artist=? OR anv=?)",
-            (title, artist, artist),
-        ).fetchone()
-        return row["genres"] if row and row["genres"] else None
+    row = get_conn().execute(
+        "SELECT genres FROM discogs_products WHERE title=? AND (artist=? OR anv=?)",
+        (title, artist, artist),
+    ).fetchone()
+    return row["genres"] if row and row["genres"] else None
 
 def discogs_wait() -> int:
     return max(0, int(_blocked_until - monotonic()) + 1) if _blocked_until > monotonic() else 0
 
 def _recent_miss(title, artist) -> bool:
-    with transaction() as conn:
-        return conn.execute(
-            "SELECT 1 FROM discogs_misses WHERE title_norm=? AND artist_norm=? "
-            "AND checked_at > datetime('now','-30 days')",
-            (norm(title), norm(artist))).fetchone() is not None
+    return get_conn().execute(
+        "SELECT 1 FROM discogs_misses WHERE title_norm=? AND artist_norm=? "
+        "AND checked_at > datetime('now','-30 days')",
+        (norm(title), norm(artist))).fetchone() is not None
 
 
 def _mark_miss(title, artist) -> None:

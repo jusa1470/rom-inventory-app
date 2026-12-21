@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -193,8 +194,10 @@ def variant_channels(product_id: str, creds: dict = Depends(get_creds)):
         raise HTTPException(404, "Product not found")
     client = shopify(creds)
     try:
-        return {"items": {v["variant_id"]: client.variant_channels(v["variant_id"])
-                          for v in p["variants"]}}
+        vs = p["variants"]
+        with ThreadPoolExecutor(4) as pool:
+            res = list(pool.map(lambda v: client.variant_channels(v["variant_id"]), vs))
+        return {"items": {v["variant_id"]: r for v, r in zip(vs, res)}}
     except RuntimeError as e:
         raise HTTPException(502, str(e))
 

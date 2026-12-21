@@ -24,7 +24,7 @@ from app.db.webami_orders import (
     get_known_order_guids, get_webami_order, list_webami_orders, save_order, get_webami_stats, 
     get_incomplete_order_guids, get_variant_by_upc, log_receipt, get_variant, get_receipt, 
     reverse_receipt, list_order_receipts, rq_set, rq_list, outstanding_items, list_product_receipts,
-    rq_target
+    rq_target, rq_count
 )
 from app.db.webami_products import (
     get_unresolved_items, save_webami_product, get_webami_product_by_id, ignore_product,
@@ -78,7 +78,7 @@ __all__: list[str] = [
     "get_known_order_guids", "get_webami_order", "list_webami_orders", "save_order", "get_webami_stats", 
     "get_incomplete_order_guids", "get_variant_by_upc", "log_receipt", "get_variant", "get_receipt", 
     "reverse_receipt", "list_order_receipts", "rq_set", "rq_list", "outstanding_items", "list_product_receipts",
-    "rq_target",
+    "rq_target", "rq_count",
     
     # Webami product functions
     "get_unresolved_items", "save_webami_product", "get_webami_product_by_id", "ignore_product",

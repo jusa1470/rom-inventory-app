@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 import requests
 
 from app import db
-from app.db.connection import DUMP_SCHEMA, get_dump_conn
+from app.db.connection import get_dump_conn
 from app.jobs.tracker import final_status, is_cancelled, update
 from app.webami.webami_helper import clean_genre, norm, simplify
 
@@ -70,10 +70,7 @@ def _flush(batch: list) -> None:
 def _import(job_id: str, path: str) -> dict:
     update(job_id, unit="masters", message="Clearing old dump…")
     c = get_dump_conn()
-    c.execute("DROP TABLE IF EXISTS discogs_dump")
-    c.commit()
-    c.execute("VACUUM")
-    c.execute(DUMP_SCHEMA)
+    c.execute("DELETE FROM discogs_dump")
     c.commit()
     batch, n, root = [], 0, None
     size = os.path.getsize(path)

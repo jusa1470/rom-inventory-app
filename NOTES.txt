@@ -36,8 +36,6 @@ General rules:
 
 
 TODO:
-- phase 3 of rewrite
-- webami sync still slow regarless of worker increase
 - on Review Missing Data, after push, if i click around the progress of the push is gone - should we 
     keep that or prevent moving away from page?
 - switch to remote db
@@ -45,6 +43,11 @@ TODO:
 - add default tags for variants
 - add tracklist
 
-now give me inefficient parts with fixes
-now give me structure parts with fixes
+
+left off:
+***use branch***
+any other inefficiencies?
 are there still bugs?
+
+
+webami_orders.get_webami_order: correlated subqueries per item, then filter/sort in Python - orders have a max of 250 always

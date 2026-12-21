@@ -51,6 +51,8 @@ def _check(job_id, base_url, username, password) -> dict:
         return {"status": "review"}
 
     done = errors = review = 0
+    prev = {r["variant_id"]: r for r in db.get_conn().execute(
+        "SELECT variant_id, status, wm_upc FROM price_checks")}
     with ThreadPoolExecutor(config.WEBAMI_WORKERS_MAX) as pool:
         futs = {pool.submit(check, v): v for v in vs}
         for fut in as_completed(futs):
@@ -61,9 +63,7 @@ def _check(job_id, base_url, username, password) -> dict:
             v = futs[fut]
             try:
                 r = fut.result()
-                old = db.get_conn().execute(
-                    "SELECT status, wm_upc FROM price_checks WHERE variant_id=?",
-                    (v["variant_id"],)).fetchone()
+                old = prev.get(v["variant_id"])
                 if (old and old["status"] == "ok" and old["wm_upc"] not in (None, v["upc"])
                         and r.get("wm_upc") != old["wm_upc"]):
                     db.flag("price_manual", v["variant_id"],
