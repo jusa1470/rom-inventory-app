@@ -200,6 +200,10 @@ def rq_list() -> list[dict]:
         "GROUP BY q.order_guid, q.upc ORDER BY o.submitted_at DESC, i.position").fetchall())
 
 
+def rq_count() -> int:
+    return get_conn().execute("SELECT COUNT(*) FROM receipt_queue").fetchone()[0]
+
+
 def outstanding_items() -> list[dict]:
     return rows(get_conn().execute(
         "SELECT i.upc, MAX(i.title) AS title, MAX(i.artist) AS artist, SUM(i.quantity) AS ordered, "

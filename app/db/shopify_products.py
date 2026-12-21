@@ -364,10 +364,11 @@ def find_variant_by_upc(upc: str):
 
 def find_product(title: str, vendor: str, type: str = ""):
     from app.webami.webami_helper import norm
-    t, v, ty = norm(title), (vendor or "").strip().lower(), (type or "").lower()
+    t, ty = norm(title), (type or "").lower()
     for r in get_conn().execute(
-            f"SELECT product_id, title, vendor, type, product_type FROM shopify_products WHERE NOT {used_sql()}"):
-        if (norm(r["title"]) == t and (r["vendor"] or "").strip().lower() == v
-                and (r["type"] or r["product_type"] or "").lower() == ty):
+            "SELECT product_id, title, type, product_type FROM shopify_products "
+            f"WHERE NOT {used_sql()} AND LOWER(TRIM(COALESCE(vendor,'')))=?",
+            ((vendor or "").strip().lower(),)):
+        if norm(r["title"]) == t and (r["type"] or r["product_type"] or "").lower() == ty:
             return {"product_id": r["product_id"], "title": r["title"]}
     return None

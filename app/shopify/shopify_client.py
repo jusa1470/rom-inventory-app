@@ -39,6 +39,7 @@ from app.shopify.queries import (
 
 logger: logging.Logger = logging.getLogger(__name__)
 OPTION_NAME = "Edition | Color | Attributes"
+_CHANNELS: dict[str, tuple[float, list[dict]]] = {}
 _PRODUCT_FIELDS = (("title", "title"), ("vendor", "vendor"), ("status", "status"),
                    ("product_type", "productType"), ("tags", "tags"), ("handle", "handle"))
 
@@ -277,8 +278,13 @@ class ShopifyClient:
         return (pub.get("app") or {}).get("title") or pub["id"].rsplit("/", 1)[-1]
 
     def list_channels(self) -> list[dict]:
+        hit = _CHANNELS.get(self.url)
+        if hit and time.monotonic() - hit[0] < 300:
+            return hit[1]
         nodes = (self.gql(Q_PUBLICATIONS).get("publications") or {}).get("nodes", [])
-        return [{"id": n["id"], "name": self._cname(n)} for n in nodes]
+        out = [{"id": n["id"], "name": self._cname(n)} for n in nodes]
+        _CHANNELS[self.url] = (time.monotonic(), out)
+        return out
 
     def variant_channels(self, variant_id: str) -> list[dict]:
         d = self.gql(Q_VARIANT_PUBS,

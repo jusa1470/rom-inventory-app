@@ -152,7 +152,7 @@ async function start() {
   clearInterval(autoSyncTimer);
   autoSyncTimer = setInterval(autoSync, AUTO_SYNC_MS);
   clearInterval(bannerTimer);
-  bannerTimer = setInterval(pollBanner, 1500);
+  bannerTimer = setInterval(pollBanner, 5000);
   window.onhashchange = () => navigate(location.hash);
   navigate(location.hash);
   API.get('/api/settings')

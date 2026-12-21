@@ -11,6 +11,8 @@ from app.webami.webami_helper import (
     _COLS, fingerprint, format_ok, norm, simplify, tokens)
 
 _cache: dict = {"key": None, "data": None}
+_idx_cache: dict = {"key": None, "data": None}
+_sp_cache: dict = {"key": None, "data": None}
 
 
 def _variants(conn, product_id: str) -> list[dict]:
@@ -176,8 +178,16 @@ def _index() -> dict:
     return idx
 
 
+def cached_index() -> dict:
+    c = get_conn()
+    k = tuple(c.execute("SELECT COUNT(*), MAX(last_synced) FROM webami_products").fetchone())
+    if _idx_cache["key"] != k:
+        _idx_cache["data"], _idx_cache["key"] = _index(), k
+    return _idx_cache["data"]
+
+
 def suggest_local(p: dict, idx: dict | None = None) -> list[dict]:
-    idx = _index() if idx is None else idx
+    idx = cached_index() if idx is None else idx
     stype = p.get("type") or p.get("product_type")
     amap = alias_map()
     pv = canon(p["vendor"], amap)
@@ -272,7 +282,7 @@ def list_unmatched_variants(page: int = 1, per_page: int = 25, q: str = "",
            " WHERE i.product_id=p.product_id ORDER BY i.position LIMIT 1)) AS image_url "
            "FROM shopify_variants v JOIN shopify_products p ON p.product_id=v.product_id "
            f"WHERE {where} ORDER BY p.vendor COLLATE NOCASE, p.title COLLATE NOCASE, v.rowid")
-    idx = _index()
+    idx = cached_index()
 
     def enrich(p):
         c = suggest_local(p, idx)
@@ -312,22 +322,31 @@ def ignore_product(variant_id: str) -> None:
     drop_from_match_cache(variant_id)
 
 
+def _shopify_index(conn) -> list[dict]:
+    k = tuple(conn.execute("SELECT COUNT(*), MAX(last_synced) FROM shopify_products").fetchone())
+    if _sp_cache["key"] != k:
+        _sp_cache["data"] = [{**p, "vt": tokens(p["vendor"])} for p in rows(conn.execute(
+            "SELECT product_id, title, vendor, type, product_type FROM shopify_products "
+            f"WHERE NOT {used_sql()}"))]
+        _sp_cache["key"] = k
+    return _sp_cache["data"]
+
+
 def shopify_candidates(w: dict, limit: int = 5) -> list[dict]:
     conn = get_conn()
     amap = alias_map()
     wt = w.get("product_type")
     wv = canon(w.get("artist") or w.get("vendor"), amap)
-    out = []
-    for p in rows(conn.execute(
-            "SELECT product_id, title, vendor, type, product_type FROM shopify_products")):
-        if not (tokens(p["vendor"]) & tokens(wv)):
+    out, wt_ = [], tokens(wv)
+    for p in _shopify_index(conn):
+        if not (p["vt"] & wt_):
             continue
         if not format_ok(p["type"] or p["product_type"], wt):
             continue
         ts = sim(simplify(p["title"]), simplify(w["title"]))
         vs = sim(canon(p["vendor"], amap), wv)
         if ts >= 0.6 and vs >= 0.6:
-            out.append({**p, "score": ts + vs})
+            out.append({**{k: v for k, v in p.items() if k != "vt"}, "score": ts + vs})
     out = _top(out, limit)
     for p in out:
         p["variants"] = _variants(conn, p["product_id"])
