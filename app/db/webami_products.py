@@ -186,10 +186,10 @@ def cached_index() -> dict:
     return _idx_cache["data"]
 
 
-def suggest_local(p: dict, idx: dict | None = None) -> list[dict]:
+def suggest_local(p: dict, idx: dict | None = None, amap: dict | None = None) -> list[dict]:
     idx = cached_index() if idx is None else idx
     stype = p.get("type") or p.get("product_type")
-    amap = alias_map()
+    amap = alias_map() if amap is None else amap
     pv = canon(p["vendor"], amap)
     seen, out = set(), []
     for t in tokens(p["vendor"]):
@@ -282,10 +282,10 @@ def list_unmatched_variants(page: int = 1, per_page: int = 25, q: str = "",
            " WHERE i.product_id=p.product_id ORDER BY i.position LIMIT 1)) AS image_url "
            "FROM shopify_variants v JOIN shopify_products p ON p.product_id=v.product_id "
            f"WHERE {where} ORDER BY p.vendor COLLATE NOCASE, p.title COLLATE NOCASE, v.rowid")
-    idx = cached_index()
+    idx, amap = cached_index(), alias_map()
 
     def enrich(p):
-        c = suggest_local(p, idx)
+        c = suggest_local(p, idx, amap)
         c.sort(key=lambda w: (w["tier"], len(w["kw_extra"]),
                               -sim(p["title"], w["title"]) - sim(p["vendor"], w["artist"])))
         for w in c:

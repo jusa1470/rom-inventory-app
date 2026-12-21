@@ -240,6 +240,9 @@ MIGRATIONS: list[str] = [
     CREATE INDEX IF NOT EXISTS idx_price_checks_status      ON price_checks(status);
     CREATE INDEX IF NOT EXISTS idx_receipts_order           ON receipts(order_guid, upc);
     CREATE INDEX IF NOT EXISTS idx_products_vendor ON shopify_products(LOWER(TRIM(COALESCE(vendor,''))));
+    CREATE INDEX IF NOT EXISTS idx_receipts_active ON receipts(order_guid, upc) WHERE reversed_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_items_order_upc ON webami_order_items(order_guid, upc);
+    CREATE INDEX IF NOT EXISTS idx_missing_queue_kind ON missing_queue(kind, id);
 
     CREATE VIEW IF NOT EXISTS shopify_upcs AS
         SELECT upc, product_id, NULL AS variant_id, 'product' AS source

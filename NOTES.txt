@@ -46,5 +46,8 @@ TODO:
 
 left off:
 ***use branch***
-any other inefficiencies? if so, continue with those. if not, give me structure parts with fixes
+any other inefficiencies?
 are there still bugs?
+
+
+webami_orders.get_webami_order: correlated subqueries per item, then filter/sort in Python - orders have a max of 250 always

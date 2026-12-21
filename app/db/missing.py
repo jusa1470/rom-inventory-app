@@ -1,5 +1,5 @@
 from app import config
-from app.db.artists import canon
+from app.db.artists import alias_map, canon
 from app.db.connection import get_conn, rows, transaction
 from app.db.discogs_products import genres_for
 from app.db.prices import sell_price
@@ -153,8 +153,9 @@ def _get_idx(conn):
 
 def _local_match(r, ptype, pptype, cache):
     idx = cached_index()
+    amap = cache.get("amap") or cache.setdefault("amap", alias_map())
     cands = suggest_local({"title": r["title"], "vendor": r["vendor"] or "", "type": ptype,
-                           "product_type": pptype, "variant_title": r["variant_title"]}, idx)
+                           "product_type": pptype, "variant_title": r["variant_title"]}, idx, amap)
     return cands[0] if cands else None
 
 
