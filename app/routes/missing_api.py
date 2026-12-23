@@ -119,15 +119,9 @@ def _do_variants(client, cfg, pid, items):
     return vs, errs
 
 
-@router.post("/queue/push")
-def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get_creds)):
-    if db.is_dry_run():
-        return dry_response(pushed=0)
-    cfg = db.get_config()
-    client = shopify(creds)
-    cats: dict = {}
-    prods, vby = [], {}
+def _collect(client, cfg, body):
     conflicts, live, force, early, changes = [], {}, {}, [], []
+    pg, vby = {}, {}
     for r in db.mq_list():
         if body.keys is not None and f"{r['kind']}|{r['id']}" not in body.keys:
             continue
@@ -151,16 +145,23 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
             db.mq_remove([key])
         if act != "write":
             continue
-        r["value"] = val
         if body.resolutions.get(cid, {}).get("choice") in ("mine", "edit"):
             force.setdefault(r["id"], set()).add(r["field"])
         if r["kind"] == "products":
-            prods.append(r)
+            pg.setdefault(r["id"], {})[r["field"]] = val
         else:
-            vby.setdefault(r["product_id"], {}).setdefault(r["id"], {})[r["field"]] = r["value"]
-    pg: dict = {}
-    for r in prods:
-        pg.setdefault(r["id"], {})[r["field"]] = r["value"]
+            vby.setdefault(r["product_id"], {}).setdefault(r["id"], {})[r["field"]] = val
+    return pg, vby, force, conflicts, changes, early
+
+
+def _run(client, cfg, pg, vby, force):
+    cats: dict = {}
+    gen = {i: [g.strip() for g in f["genres"].split(",") if g.strip()]
+           for i, f in pg.items() if set(f) == {"genres"}}
+    gen = {i: g for i, g in gen.items() if g}
+    pg = {i: f for i, f in pg.items() if i not in gen}
+    tasks = [("p", i, f) for i, f in pg.items()]
+    tasks += [("v", pid, list(d.items())) for pid, d in vby.items()]
 
     def run(t):
         try:
@@ -170,20 +171,13 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
         except Exception as e:
             return t, None, e
 
-    gen = {i: [g.strip() for g in f["genres"].split(",") if g.strip()]
-           for i, f in pg.items() if set(f) == {"genres"}}
-    gen = {i: g for i, g in gen.items() if g}
-    pg = {i: f for i, f in pg.items() if i not in gen}
-    tasks = [("p", i, f) for i, f in pg.items()]
-    tasks += [("v", pid, list(d.items())) for pid, d in vby.items()]
-    pushed, errors = 0, early
+    pushed, errors = 0, []
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(run, tasks))
     for t, res, err in results:
         if err:
             errors.append(f"{t[1]}: {err}")
-            continue
-        if t[0] == "p":
+        elif t[0] == "p":
             db.update_local(t[1], res, [])
             db.mq_remove([{"kind": "products", "id": t[1], "field": x} for x in t[2]])
             pushed += 1
@@ -206,7 +200,17 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
             pushed += len(gen)
         except Exception as e:
             errors.append(f"genres batch: {e}")
-    return push_result(creds, sync, pushed, errors, conflicts, changes, pushed=pushed)
+    return pushed, errors
+
+
+@router.post("/queue/push")
+def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get_creds)):
+    if db.is_dry_run():
+        return dry_response(pushed=0)
+    cfg, client = db.get_config(), shopify(creds)
+    pg, vby, force, conflicts, changes, early = _collect(client, cfg, body)
+    pushed, errors = _run(client, cfg, pg, vby, force)
+    return push_result(creds, sync, pushed, early + errors, conflicts, changes, pushed=pushed)
 
 
 @router.post("/stage-all")

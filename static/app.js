@@ -50,7 +50,7 @@ async function openDup(flag) {
     Modal.close();
     API.post('/api/conflicts/resolve', { kind: flag.kind, ref: flag.ref, choice: 'dismiss' });
   };
-  await pages['#products']._handleConflict(p, {}, p.variants, ex,
+  await pages['#products'].reviewDuplicate(p, ex,
     { msg: `${flag.detail}. Same product?`, onNo: dismiss, onCancel: Modal.close });
 }
 

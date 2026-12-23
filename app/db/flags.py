@@ -1,14 +1,14 @@
 from app.db.connection import get_conn, rows, transaction
 
 
-def _ins(c, kind, ref, detail, product_id=None, replace=False):
+def insert_flag(c, kind, ref, detail, product_id=None, replace=False):
     c.execute(f"INSERT OR {'REPLACE' if replace else 'IGNORE'} INTO conflict_flags "
               "(kind, ref, product_id, detail) VALUES (?,?,?,?)", (kind, ref, product_id, detail))
 
 
 def flag(*a, **k):
     with transaction() as c:
-        _ins(c, *a, **k)
+        insert_flag(c, *a, **k)
 
 
 def list_flags() -> list[dict]:

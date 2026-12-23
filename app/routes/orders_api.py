@@ -130,6 +130,27 @@ def queue_clear():
     return {"ok": True}
 
 
+def _prepare_new(r, pl, state, dc, res_, conflicts):
+    wp = _wp(r["order_guid"], r["upc"])
+    if not wp:
+        return pl, state
+    p, nv = _build(wp, r["upc"], r["qty"], dc)
+    pid = pl.get("product_id")
+    if pl["action"] == "new":
+        act, pid, c = dup_new(p, [nv], res_)
+        conflicts += [c] if c else []
+        state = "hold" if act == "skip" else state
+        if act == "merge":
+            pl = {"action": "variant", "product_id": pid}
+    if state == "push" and pl["action"] == "variant":
+        ok, c = dup_variant(pid, nv, res_)
+        conflicts += [c] if c else []
+        state = "push" if ok else "hold"
+        if nv.get("id"):
+            pl = {"action": "update", "variant_id": nv["id"]}
+    return pl, state
+
+
 @router.post("/queue/push")
 def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get_creds)):
     if db.is_dry_run():
@@ -149,22 +170,7 @@ def queue_push(body: Push = Push(), sync: bool = True, creds: dict = Depends(get
                 client, cfg, r, pl, body.bases.get(key, {}), cost, key in body.title_keys, res_, changes)
             conflicts += found
             if state == "push" and pl["action"] in ("new", "variant"):
-                wp = _wp(r["order_guid"], r["upc"])
-                if wp:
-                    p, nv = _build(wp, r["upc"], r["qty"], dc)
-                    pid = pl.get("product_id")
-                    if pl["action"] == "new":
-                        act, pid, c = dup_new(p, [nv], res_)
-                        conflicts += [c] if c else []
-                        state = "hold" if act == "skip" else state
-                        if act == "merge":
-                            pl = {"action": "variant", "product_id": pid}
-                    if state == "push" and pl["action"] == "variant":
-                        ok, c = dup_variant(pid, nv, res_)
-                        conflicts += [c] if c else []
-                        state = "push" if ok else "hold"
-                        if nv.get("id"):
-                            pl = {"action": "update", "variant_id": nv["id"]}
+                pl, state = _prepare_new(r, pl, state, dc, res_, conflicts)
             if state == "drop":
                 db.rq_set(r["order_guid"], r["upc"], 0)
             if state != "push":

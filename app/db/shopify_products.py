@@ -189,19 +189,9 @@ def count_products() -> int:
     return get_conn().execute("SELECT COUNT(*) FROM shopify_products").fetchone()[0]
 
 
-def list_products(
-    search: str = "",
-    page: int = 1,
-    per_page: int = 50,
-    sort: str = "title",
-    direction: str = "asc",
-    filters: Optional[dict[str, list[str]]] = None,
-) -> dict:
-    conn = get_conn()
-    filters = filters or {}
+def _list_where(search: str, filters: dict) -> tuple[str, list]:
     clauses: list[str] = []
     params: list = []
-
     if search:
         like = f"%{search}%"
         clauses.append("""(title LIKE ? OR vendor LIKE ? OR product_id IN (
@@ -231,17 +221,11 @@ def list_products(
             params.append(f"-{int(days[0])} days")
     if filters.get("default_variant"):
         clauses.append(_DEFAULT_MEDIA)
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    order = SORT_COLUMNS.get(sort, SORT_COLUMNS["title"])
-    order_dir = "DESC" if direction == "desc" else "ASC"
+    return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), params
 
-    total = conn.execute(
-        f"SELECT COUNT(*) FROM shopify_products {where}", params).fetchone()[0]
-    items = rows(conn.execute(
-        f"SELECT * FROM shopify_products {where} "
-        f"ORDER BY {order} {order_dir}, product_id LIMIT ? OFFSET ?",
-        [*params, per_page, (max(page, 1) - 1) * per_page]).fetchall())
-
+def _attach_variants(conn, items: list[dict]) -> None:
+    if not items:
+        return
     if items:
         ids = [p["product_id"] for p in items]
         marks = ",".join("?" * len(ids))
@@ -254,6 +238,30 @@ def list_products(
         for p in items:
             p["variants"] = by_product[p["product_id"]]
         _attach_images(conn, items)
+
+
+def list_products(
+    search: str = "",
+    page: int = 1,
+    per_page: int = 50,
+    sort: str = "title",
+    direction: str = "asc",
+    filters: Optional[dict[str, list[str]]] = None,
+) -> dict:
+    conn = get_conn()
+    filters = filters or {}
+    where, params = _list_where(search, filters)
+    order = SORT_COLUMNS.get(sort, SORT_COLUMNS["title"])
+    order_dir = "DESC" if direction == "desc" else "ASC"
+
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM shopify_products {where}", params).fetchone()[0]
+    items = rows(conn.execute(
+        f"SELECT * FROM shopify_products {where} "
+        f"ORDER BY {order} {order_dir}, product_id LIMIT ? OFFSET ?",
+        [*params, per_page, (max(page, 1) - 1) * per_page]).fetchall())
+
+    _attach_variants(conn, items)
     return {"items": items, "total": total}
 
 
@@ -372,3 +380,19 @@ def find_product(title: str, vendor: str, type: str = ""):
         if norm(r["title"]) == t and (r["type"] or r["product_type"] or "").lower() == ty:
             return {"product_id": r["product_id"], "title": r["title"]}
     return None
+
+
+def handle_exists(handle: str) -> bool:
+    return get_conn().execute(
+        "SELECT 1 FROM shopify_products WHERE handle=?", (handle,)).fetchone() is not None
+
+
+def get_product_by_handle(handle: str) -> Optional[dict]:
+    r = get_conn().execute(
+        "SELECT product_id FROM shopify_products WHERE handle=?", (handle,)).fetchone()
+    return get_product_detail(r[0]) if r else None
+
+
+def products_not_synced_since(ts: str) -> list[dict]:
+    return rows(get_conn().execute(
+        "SELECT product_id, title FROM shopify_products WHERE last_synced < ?", (ts,)).fetchall())

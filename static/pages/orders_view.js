@@ -23,8 +23,8 @@ function itemRow(i, d) {
       <td class="mono">${esc(i.sku || '—')}</td>
       <td class="num">${i.quantity}</td>
       <td class="num">${i.received}</td>
-      <td class="num"><div style="display:flex;gap:6px;justify-content:flex-end">
-        <input class="input" type="number" min="0" max="${left}" style="width:70px;height:28px;text-align:right" data-recv="${esc(i.upc)}" data-left="${left}" value="${esc(d[i.upc] ?? '')}">
+      <td class="num"><div class="flex-row" style="justify-content:flex-end">
+        <input class="input input-sm" type="number" min="0" max="${left}" style="width:70px;text-align:right" data-recv="${esc(i.upc)}" data-left="${left}" value="${esc(d[i.upc] ?? '')}">
         <button class="btn btn-primary btn-sm" data-add="${esc(i.upc)}" ${left ? '' : 'disabled'}>Add</button></div></td>
       <td class="num">${i.queued || '—'}</td>
       <td class="num">${Fmt.price(i.price)}</td>
@@ -58,4 +58,9 @@ export function orderView(o, item, d) {
         <button class="btn btn-ghost btn-sm" id="o-queue2">Review queue</button>
         <button class="btn btn-ghost btn-sm" id="o-hist">Receipts</button>
       </div>
-      <div class="table-wrap"><table
+      <div class="table-wrap"><table class="variants-table">
+        <thead><tr>${head(item)}</tr></thead>
+        <tbody>${o.items.map(i => itemRow(i, d)).join('')}</tbody>
+      </table></div>
+    </div>`;
+}

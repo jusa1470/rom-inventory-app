@@ -4,7 +4,7 @@ from difflib import SequenceMatcher
 from app import config, db
 from app.db.artists import alias_map, canon, key
 from app.db.connection import get_conn, rows, transaction
-from app.db.flags import _ins
+from app.db.flags import insert_flag
 from app.rules import media_sql, used_sql
 from app.webami.webami_classify import kw_eval, suggest_parts, variant_title
 from app.webami.webami_helper import (
@@ -105,7 +105,7 @@ def save_webami_product(data: dict, extra_ids=(), update: bool = True) -> int:
             if dup and not (data.get("upc") and dup["upc"]):
                 pid, dup = dup["id"], None
         if len(hits) > 1:
-            _ins(conn, "webami_ids", "|".join(map(str, hits)),
+            insert_flag(conn, "webami_ids", "|".join(map(str, hits)),
                  f"{data.get('title')}: IDs match {len(hits)} products")
         if pid is None:
             cur = conn.execute(
@@ -114,7 +114,7 @@ def save_webami_product(data: dict, extra_ids=(), update: bool = True) -> int:
                 [fp, *[data.get(c) for c in _COLS]])
             pid = cur.lastrowid
             if dup:
-                _ins(conn, "webami_dup", f"{pid}|{dup['id']}",
+                insert_flag(conn, "webami_dup", f"{pid}|{dup['id']}",
                      f"{data.get('title')}: UPC {data.get('upc')} vs {dup['upc']}")
         elif update:
             vals = {c: data[c] for c in _COLS if data.get(c) is not None}
