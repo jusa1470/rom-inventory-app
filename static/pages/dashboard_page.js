@@ -121,12 +121,10 @@ export class DashboardPage {
     if (s.full) this.$(`btn-full-${s.key}`).disabled = running;
     this.$(`btn-cancel-${s.key}`).style.display = running ? 'inline-flex' : 'none';
     this.$(`progress-${s.key}`).style.display = running ? 'block' : 'none';
-    const fp = this.$('btn-webami-products');
-    if (fp && s.key === 'webami') fp.disabled = running;
-    const rf = this.$('btn-webami-refetch');
-    if (rf && s.key === 'webami') rf.disabled = running;
-    const ue = this.$('btn-webami-update');
-    if (ue && s.key === 'webami') ue.disabled = running;
+    if (s.key === 'webami') {
+      ['btn-webami-products', 'btn-webami-refetch', 'btn-webami-update']
+        .forEach(id => { this.$(id).disabled = running; });
+    }
   }
 
   _setProgress(s, job) {

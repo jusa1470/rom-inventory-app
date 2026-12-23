@@ -381,9 +381,7 @@ def product_receipts(product_id: str):
 
 @router.get("/by-handle/{handle}")
 def by_handle(handle: str):
-    r = db.get_conn().execute(
-        "SELECT product_id FROM shopify_products WHERE handle=?", (handle,)).fetchone()
-    return {"product": db.get_product_detail(r[0]) if r else None}
+    return {"product": db.get_product_by_handle(handle)}
 
 
 @router.get("/{product_id}")

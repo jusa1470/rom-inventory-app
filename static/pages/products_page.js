@@ -304,6 +304,10 @@ export class ProductsPage {
         btn.closest("tr").addEventListener("click", () => page._openDetail(btn.dataset.id)),
       );
   }
+
+  reviewDuplicate(p, ex, o) {
+    return /** @type {any} */ (this)._handleConflict(p, {}, p.variants, ex, o);
+  }
 }
 
 mixin(ProductsPage, NewProduct, EditProduct, ProductDetail, ProductConflict);

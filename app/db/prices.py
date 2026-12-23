@@ -121,3 +121,8 @@ def sell_price(cost: float) -> float:
 def reset_price_check(variant_id: str) -> None:
     with transaction() as conn:
         conn.execute("DELETE FROM price_checks WHERE variant_id=?", (variant_id,))
+
+
+def price_check_statuses() -> dict[str, dict]:
+    return {r["variant_id"]: r for r in get_conn().execute(
+        "SELECT variant_id, status, wm_upc FROM price_checks")}

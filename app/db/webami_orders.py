@@ -1,5 +1,5 @@
 from app.db.connection import get_conn, row, rows, transaction
-from app.db.flags import _ins
+from app.db.flags import insert_flag
 
 
 _ITEM_SORT = {
@@ -52,7 +52,7 @@ def save_order(order: dict, items: list[dict]) -> None:
             have[i["upc"]] = have.get(i["upc"], 0) + i["quantity"]
         for u, q in need.items():
             if have.get(u, 0) < q:
-                _ins(conn, "order", f"{order['guid']}|{u}",
+                insert_flag(conn, "order", f"{order['guid']}|{u}",
                      f"Order {order['number']} {u}: now {have.get(u, 0)}, received/queued {q}")
 
 

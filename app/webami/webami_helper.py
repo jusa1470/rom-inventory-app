@@ -1,6 +1,12 @@
 """Pure text helpers and keyword constants. Must not import anything from app.*"""
 import re
 
+
+_TIDY = lambda s: re.sub(r"(?i)^(?:with|and|plus)\s+|\s+(?:with|and|plus)$", "",
+                         re.sub(r"\s+", " ", s).strip(" ,&-/+")).strip()
+_KW_RE = lambda xs: re.compile(r"(?i)(?<!\w)(?:%s)(?!\w)" % "|".join(
+    re.escape(x) for x in sorted(xs, key=len, reverse=True)))
+
 _COLS = ("title", "artist", "vendor", "features", "product_type", "sku", "upc",
          "price", "your_price", "wmsid", "href", "description", "release_date", 
          "weight", "weight_unit", "image_url", "genres")
@@ -122,3 +128,33 @@ def with_inch(fmt, color):
     pre = f"{inch} Single"
     c = (color or "").strip()
     return pre if not c or c.lower() == "none" else f"{pre}, {c}"
+
+
+def _up(s: str) -> str:
+    return re.sub(r"(^|\s)([a-z])", lambda m: m.group(1) + m.group(2).upper(), s or "")
+
+
+def _cap(s: str) -> str:
+    s = re.sub(r"(^|[\s\-])([A-Za-z])([A-Za-z]*)",
+               lambda m: m.group(1) + m.group(2).upper() + m.group(3).lower(), s)
+    return re.sub(r"(?i)\becorecord\b", "EcoRecord", s)
+
+
+def _addat(S, x):
+    at = S.at
+    sg = lambda s: re.sub(r"s$", "", norm(s))
+    if not x:
+        return
+    x = _up(x)
+    if norm(x) in ("boxed set", "box set"):
+        x = "Box Set"
+    gf = lambda s: sg(s) in ("gatefold", "gatefold lp jacket")
+    if gf(x):
+        i = next((k for k, y in enumerate(at) if gf(y)), None)
+        if i is None:
+            at.append(x)
+        elif sg(x) == "gatefold lp jacket":
+            at[i] = x
+        return
+    if sg(x) not in {sg(y) for y in at}:
+        at.append(x)

@@ -35,8 +35,7 @@ def save_synced(node):
 
 
 def flag_deleted(ts):
-    for r in db.get_conn().execute(
-            "SELECT product_id, title FROM shopify_products WHERE last_synced < ?", (ts,)).fetchall():
+    for r in db.products_not_synced_since(ts):
         if db.queued(r["product_id"]):
             db.flag("deleted", r["product_id"], f"{r['title']}: deleted in Shopify", None, True)
 
@@ -141,7 +140,7 @@ def dup_variant(pid, v, res):
 
 def dup_handle(p, res):
     while h := p.get("handle"):
-        if not db.get_conn().execute("SELECT 1 FROM shopify_products WHERE handle=?", (h,)).fetchone():
+        if not db.handle_exists(h):
             break
         r = res.get(f"handle|{h}")
         if not r:

@@ -50,9 +50,8 @@ def _check(job_id, base_url, username, password) -> dict:
                     return {"status": "review", "suggest_upc": u, "suggest_title": sp["title"]}
         return {"status": "review"}
 
+    prev = db.price_check_statuses()
     done = errors = review = 0
-    prev = {r["variant_id"]: r for r in db.get_conn().execute(
-        "SELECT variant_id, status, wm_upc FROM price_checks")}
     with ThreadPoolExecutor(config.WEBAMI_WORKERS_MAX) as pool:
         futs = {pool.submit(check, v): v for v in vs}
         for fut in as_completed(futs):
