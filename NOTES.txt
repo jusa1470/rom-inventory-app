@@ -40,14 +40,28 @@ TODO:
     keep that or prevent moving away from page?
 - switch to remote db
     - ask Claude for recs between Turso, Supabase, Neon
-- add default tags for variants
 - add tracklist
-
-
-left off:
-***use branch***
-any other inefficiencies?
-are there still bugs?
-
-
-webami_orders.get_webami_order: correlated subqueries per item, then filter/sort in Python - orders have a max of 250 always
+    - pull from genius/discogs
+    - logic to map to discogs
+    - store discogs master id and release ids 
+- add default tags
+    - Product tags:
+        - Used: Used
+        - Media: Vinyl/CD/Cassette
+        - New: New
+        - Holiday: <insert holiday>
+    - Variant tags
+        - RSD: RSD
+        - IEX
+- Change default product type for used items to be Used not the media value
+- why does autofill take so long?
+- dedup "Marble" and "Marbled" -> prefer "Marble"
+- edition "Extended" vs attribute "Extended Play"
+- conflicts are confusing - errors/questions in the edit product modal are confusing
+- easy way to auto approve new media with default variant no conflicts
+- not all titles with () are editions - ex. BBC Proms at the Royal Albert Hall
+- " 20th Anniversary Edition" is not being pulled out of title;  - Burgundy is part of color but staying in title
+- images: if on product, no need to upload new image if it's the same image - just attach it to the variant
+-  Emerald w/ White Splatter wasn't picked up - it just said colored Vinyl
+    - may need a hierarchy of prefered words/place
+- if image blob doesn't exist in webami anymore then what?

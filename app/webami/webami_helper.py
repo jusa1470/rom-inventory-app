@@ -17,7 +17,7 @@ _EDITIONS = [
     "Brick & Mortar Exclusive", "Limited Deluxe Edition", "Deluxe Limited Edition",
     "Expanded Limited Edition", "Limited Edition", "Ultimate Deluxe", "Japanese Deluxe",
     "Deluxe Edition", "Deluxe", "Expanded Edition", "Expanded", "Extended", "Complete",
-    "Special Edition", "Legendary Edition", "Redux", "Instrumental", "Unmixed",
+    "Special Edition", "Legendary Edition", "Redux", "Unmixed",
     "Remastered Reissue", "Remastered", "Remaster", "Reissue", "Re-issue", "Revinyl",
     "Rhino Reserve", "Rhino High Fidelity", "Rocktober", "Original Jazz Classics Series",
     "Chess Acoustic Sounds Series", "Blue Note Tone Poet", "Blue Note Classic Vinyl",
