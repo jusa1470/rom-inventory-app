@@ -17,7 +17,7 @@ from app.db.shopify_products import (
     count_products, get_filter_options, get_product_detail, list_products,
     save_shopify_product, update_local, delete_products_not_synced_since, 
     add_local_variants, add_local_product, delete_local_product, delete_local_variant,
-    find_variant_by_upc, find_product
+    find_variant_by_upc, find_product, get_product_by_handle
 )
 from app.db.sync_log import get_sync_log, log_sync
 from app.db.webami_orders import (
@@ -69,7 +69,7 @@ __all__: list[str] = [
     # Shopify product functions
     "count_products", "get_filter_options", "get_product_detail", "list_products", "save_shopify_product", 
     "update_local", "delete_products_not_synced_since", "add_local_variants", "add_local_product", 
-    "delete_local_product", "delete_local_variant", "find_variant_by_upc", "find_product",
+    "delete_local_product", "delete_local_variant", "find_variant_by_upc", "find_product", "get_product_by_handle",
     
     # Sync log functions
     "get_sync_log", "log_sync",

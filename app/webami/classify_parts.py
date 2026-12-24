@@ -1,6 +1,6 @@
 import re
 
-from app.webami.classify_parse import _A_RE, _CV, _E_RE, _addat, _cap, _up
+from app.webami.classify_parse import _A_RE, _CV, _addat, _cap, _up
 from app.webami.webami_helper import _EDITIONS, _KW_RE, norm
 
 
