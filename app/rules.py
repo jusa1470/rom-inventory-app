@@ -22,7 +22,7 @@ def check_new(p, vs):
         if used and not p.get("title", "").upper().endswith("- U"):
             miss.append("title '- U'")
     need = (["price"] if media and used else
-            ["title", "price", "cost", "weight", "release_date", "upc"] if media else
+            ["title", "price", "cost", "weight", "release_date", "tracklist", "upc"] if media else
             ["price", "cost"])
     v = vs[0] if vs else {}
     return miss + [k for k in need if v.get(k) in (None, "")]

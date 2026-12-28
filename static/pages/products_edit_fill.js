@@ -44,6 +44,7 @@ export function applyRaw(ctx, c, row) {
   set("upc", c.upc || p.upc);
   set("description", c.description);
   set("release_date", c.release_date);
+  set("tracklist", c.tracklist);
   set("image_url", c.image_url);
 
   if (!row.getAttribute("data-vid")) {

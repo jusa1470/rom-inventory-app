@@ -170,7 +170,7 @@ def _index() -> dict:
     idx: dict[str, list[dict]] = {}
     for w in rows(get_conn().execute(
             "SELECT id, title, artist, vendor, product_type, upc, sku, price, your_price, "
-            "href, wmsid, features, description, release_date, weight, weight_unit, image_url, genres "
+            "href, wmsid, features, description, release_date, tracklist, weight, weight_unit, image_url, genres "
             "FROM webami_products "
             "WHERE upc IS NOT NULL AND upc != ''").fetchall()):
         for t in tokens(w["artist"]):
@@ -394,7 +394,7 @@ def fuzzy_webami(title: str, vendor: str = "", type: str = "", limit: int = 8) -
     amap = alias_map()
     out = []
     for w in rows(get_conn().execute(
-            "SELECT id, title, artist, product_type, upc, price, description, release_date, "
+            "SELECT id, title, artist, product_type, upc, price, description, release_date, tracklist, "
             "image_url, genres, features, weight, weight_unit, href FROM webami_products "
             "WHERE COALESCE(upc,'')!=''")):
         if not format_ok(type, w["product_type"]):

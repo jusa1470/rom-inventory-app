@@ -2,7 +2,7 @@ from app import db, rules
 from app.db.artists import alias_map, key
 from app.db.connection import strip_gid
 
-FIELDS = ("title", "upc", "description", "release_date", "variant_tags", "price", "cost",
+FIELDS = ("title", "upc", "description", "release_date", "tracklist","variant_tags", "price", "cost",
           "inventory_quantity", "weight", "barcode")
 
 def _dups(node, pid):

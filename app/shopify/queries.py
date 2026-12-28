@@ -37,12 +37,14 @@ BULK_PRODUCT_MF: list[tuple[str, str, str]] = [
     ("genres", "shopify_genres_ns", "shopify_genres_key"),
     ("type", "shopify_type_ns", "shopify_type_key"),
     ("release_date", "shopify_release_date_ns", "shopify_release_date_key"),
+    ("tracklist", "shopify_tracklist_ns", "shopify_tracklist_key"),
     ("upc", "shopify_upc_ns", "shopify_upc_key")
 ]
 BULK_VARIANT_MF: list[tuple[str, str, str]] = [
     ("upc", "shopify_upc_ns", "shopify_upc_key"),
     ("description", "shopify_description_ns", "shopify_description_key"),
     ("release_date", "shopify_release_date_ns", "shopify_release_date_key"),
+    ("tracklist", "shopify_tracklist_ns", "shopify_tracklist_key"),
     ("variant_tags", "shopify_variant_tags_ns", "shopify_variant_tags_key"),
 ]
 

@@ -362,3 +362,5 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--blue); cursor:
 
 .input-sm { height: 28px; }
 .flex-row { display: flex; gap: 6px; align-items: center; }
+
+textarea.tracks { height: 96px; padding: 8px 12px; resize: vertical; }

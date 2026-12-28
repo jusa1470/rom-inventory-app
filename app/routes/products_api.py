@@ -30,6 +30,7 @@ class ProductIn(BaseModel):
     type: str | None = None
     upc: str | None = None
     release_date: str | None = None
+    tracklist: str | None = None
 
 
 class VariantIn(BaseModel):
@@ -39,6 +40,7 @@ class VariantIn(BaseModel):
     upc: str | None = None
     description: str | None = None
     release_date: str | None = None
+    tracklist: str | None = None
     variant_tags: str | None = None
     media_id: str | None = None
     price: str | None = None
@@ -83,6 +85,7 @@ def _prefill(w: dict, upc: str, dc=None) -> dict:
         "edition": s["edition"], "color": s["color"], "attributes": s["attributes"],
         "upc": upc, "description": w.get("description"),
         "release_date": w.get("release_date"),
+        "tracklist": w.get("tracklist"),
         "cost": f"{cost:.2f}" if cost is not None else None,
         "price": f"{db.sell_price(cost):.2f}" if cost is not None else None,
         "weight": to_lbs(w.get("weight"), w.get("weight_unit")),
@@ -316,9 +319,9 @@ def _verify(client, p, r, direct):
     canon = db.canon(artist)
     return {"id": None, "score": sc, "upc_match": hit, "title": page["title"], "artist": artist,
             "features": page.get("features"), "description": page.get("description"),
-            "release_date": page.get("release_date"), "image_url": page.get("image_url"),
-            "genres": page.get("genres"), "weight": page.get("weight"),
-            "weight_unit": page.get("weight_unit"),
+            "release_date": page.get("release_date"), "tracklist": page.get("tracklist"),
+            "image_url": page.get("image_url"), "genres": page.get("genres"), 
+            "weight": page.get("weight"), "weight_unit": page.get("weight_unit"),
             "product_type": page.get("product_type") or r["format"],
             "upc": r["upc"], "price": page.get("price"), "canon_artist": canon,
             "tier": 2, "source": "search (page verified)", "kw_extra": extra,

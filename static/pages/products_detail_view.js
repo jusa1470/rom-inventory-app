@@ -35,7 +35,7 @@ export function detailBody(p, vch) {
               <thead><tr>
                 <th></th><th>Title</th><th>UPC</th>
                 <th class="num">Price</th><th class="num">Cost</th><th class="num">Qty</th>
-                <th>Channels</th><th>Weight</th><th>Release date</th><th>Variant tags</th><th>Description</th>
+                <th>Channels</th><th>Weight</th><th>Release date</th><th>Variant tags</th><th>Description</th><th>Tracklist</th>
               </tr></thead>
               <tbody>
                 ${p.variants
@@ -53,6 +53,7 @@ export function detailBody(p, vch) {
                     <td>${esc(v.release_date || "—")}</td>
                     <td>${truncCell(listText(v.variant_tags))}</td>
                     <td>${truncCell(v.description)}</td>
+                    <td><div style="white-space:pre-line;max-height:80px;overflow:auto">${esc(v.tracklist || "—")}</div></td>
                   </tr>`,
             )
             .join("")}

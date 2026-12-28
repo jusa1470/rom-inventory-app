@@ -26,6 +26,11 @@ const METAFIELD_GROUPS = [
         key: "shopify_release_date_key",
       },
       {
+        label: "Tracklist",
+        ns: "shopify_tracklist_ns",
+        key: "shopify_tracklist_key",
+      },
+      {
         label: "Variant tags",
         ns: "shopify_variant_tags_ns",
         key: "shopify_variant_tags_key",

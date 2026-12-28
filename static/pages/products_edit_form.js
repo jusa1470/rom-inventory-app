@@ -9,7 +9,9 @@ export function buildForm(p, o, isNew) {
     return `
         <div class="input-group">
           <label class="input-label">${label}</label>
-          <input class="input" name="${name}" value="${esc(s)}" data-orig="${esc(s.trim())}">
+          ${name === "tracklist"
+            ? `<textarea class="input tracks" name="${name}" data-orig="${esc(s.trim())}">${esc(s)}</textarea>`
+            : `<input class="input" name="${name}" value="${esc(s)}" data-orig="${esc(s.trim())}">`}
         </div>`;
   };
   const sel = (name, label, val, arr) => `
@@ -51,6 +53,7 @@ export function buildForm(p, o, isNew) {
     ["image_url", "Image URL", v.variant_id ? "" : v.image_url],
     ["description", "Description", v.description],
     ["release_date", "Release date", v.release_date],
+    ["tracklist", "Tracklist", v.tracklist],
     ["variant_tags", "Variant tags", v.variant_tags],
     ["price", "Price", v.price],
     ["cost", "Cost", v.cost],

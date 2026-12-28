@@ -9,7 +9,7 @@ _KW_RE = lambda xs: re.compile(r"(?i)(?<!\w)(?:%s)(?!\w)" % "|".join(
 
 _COLS = ("title", "artist", "vendor", "features", "product_type", "sku", "upc",
          "price", "your_price", "wmsid", "href", "description", "release_date", 
-         "weight", "weight_unit", "image_url", "genres")
+         "tracklist", "weight", "weight_unit", "image_url", "genres")
 
 _EDITIONS = [
     "Indie Exclusive", "RSD Exclusive", "RSD Black Friday 2025", "RSD 2026", "RSD Essential",

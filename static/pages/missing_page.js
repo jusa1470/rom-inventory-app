@@ -11,7 +11,7 @@ const FIELDS = {
     ["tags", "Tags"], ["cost", "Cost"], ["weight", "Weight (lbs)"]],
   variants: [["title", "Title"], ["image", "Image"], ["price", "Price"], ["cost", "Cost"],
   ["weight", "Weight"], ["release_date", "Release date"], ["upc", "UPC"],
-  ["description", "Description"], ["variant_tags", "Variant tags"]],
+  ["description", "Description"], ["variant_tags", "Variant tags"], ["tracklist", "Tracklist"]],
 };
 const lab = (kind, f) => (FIELDS[kind].find(x => x[0] === f) || [, f])[1];
 const BASE = ["title", "vendor", "product_type", "type", "category", "mismatch"];
@@ -46,6 +46,8 @@ const gadd = e => {
   i.dispatchEvent(new Event("change", { bubbles: true }));
 };
 const field = (kind, f, val, attrs, ph = "enter value") => {
+  if (f === "tracklist")
+    return `<textarea class="input tracks" ${attrs} style="min-width:0;flex:1" placeholder="${ph}">${esc(val ?? "")}</textarea>`;
   const a = optsFor(kind, f);
   if (a && f === "genres") {
     const o = ["", ...a].map(x => `<option value="${esc(x)}">${x ? esc(x) : "+ Add genre"}</option>`).join("");
@@ -144,7 +146,7 @@ export class MissingPage {
     const body = c.querySelector("#x-body");
     body.addEventListener("keydown", e => {
       const key = e.target.dataset.e;
-      if (e.key === "Enter" && key) this._stage([this.byKey[key]]);
+      if (e.key === "Enter" && key && e.target.tagName !== "TEXTAREA") this._stage([this.byKey[key]]);
     });
     body.addEventListener("change", gadd);
     body.addEventListener("input", e => {
