@@ -32,8 +32,8 @@ _DEFAULT_MEDIA = (
     "AND COALESCE(v.title,'') IN ('','Default Title'))")
 
 _P_COLS = ("title", "vendor", "status", "product_type", "handle",
-           "category_id", "category_name", "type", "upc", "release_date")
-_V_COLS = ("title", "upc", "description", "release_date", "variant_tags",
+           "category_id", "category_name", "type", "upc", "release_date", "tracklist")
+_V_COLS = ("title", "upc", "description", "release_date", "tracklist", "variant_tags",
            "price", "cost", "inventory_quantity", "weight", "barcode")
 
 
@@ -100,6 +100,7 @@ def _save_variant(conn, product_id: str, v: dict) -> str:
         "upc": norm_code(_mf(v, "upc")),
         "description": _mf(v, "description"),
         "release_date": _mf(v, "release_date"),
+        "tracklist": _mf(v, "tracklist"),
         "variant_tags": _mf(v, "variant_tags"),
         "price": v.get("price"),
         "cost": (inv.get("unitCost") or {}).get("amount"),
@@ -132,6 +133,7 @@ def save_shopify_product(p: dict) -> None:
             "type": _mf(p, "type"),
             "upc": norm_code(_mf(p, "upc")),
             "release_date": _mf(p, "release_date"),
+            "tracklist": _mf(p, "tracklist"),
             "created_at": p.get("createdAt"),
             "updated_at": p.get("updatedAt"),
         })

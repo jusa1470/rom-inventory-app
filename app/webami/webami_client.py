@@ -209,6 +209,7 @@ def parse_product(page: str) -> dict:
         "wmsid": _val(page, "wmsid"),
         "description": _description(page),
         "release_date": _info(soup, "Release Date"),
+        "tracklist": None,
         "genres": _genres(soup),
         "weight": wt,
         "weight_unit": wu,
@@ -253,6 +254,8 @@ class WebamiClient:
         self.base = base_url.rstrip("/")
         self._user, self._pw = username, password
         self._local = threading.local()
+        self._pace = threading.Lock()
+        self._next = 0.0
         self.limiter = AdaptiveLimiter(
             config.WEBAMI_WORKERS_START, config.WEBAMI_WORKERS_MIN, config.WEBAMI_WORKERS_MAX)
 
@@ -281,15 +284,23 @@ class WebamiClient:
     def _request(self, method: str, url: str, **kw) -> requests.Response:
         for _ in range(4):
             with self.limiter:
+                with self._pace:
+                    wait = max(0, self._next - time.monotonic())
+                    self._next = time.monotonic() + wait + config.WEBAMI_MIN_INTERVAL
+                time.sleep(wait)
                 try:
                     response = self._session().request(method, url, timeout=30, **kw)
                 except requests.Timeout:
+                    logger.warning("timeout %s", url)
                     self.limiter.throttled()
                     continue
             if response.status_code in (429, 503):
+                logger.warning("throttled %s %s", response.status_code, url)
                 self.limiter.throttled(float(response.headers.get("Retry-After", 0) or 0))
                 continue
+            secs = response.elapsed.total_seconds()
             if "logon" in response.url.lower():
+                logger.warning("re-login %s", url)
                 self._local.s = None
                 continue
             response.raise_for_status()
@@ -316,13 +327,29 @@ class WebamiClient:
         return parse_order_items(self._get(f"/webami/vieworder/{guid}"))
 
     def fetch_product(self, href: str) -> dict:
+        if "getproducttabs" in href:
+            return {}
         data = parse_product(self._get(href))
         if data.get("upc"):
             try:
                 data["price"] = data["your_price"] = self.fetch_price(data["upc"])
             except Exception:
                 logger.warning("priceavail failed for %s", data["upc"], exc_info=True)
+            try:
+                data["tracklist"] = self.fetch_tracks(data["upc"])
+            except Exception:
+                logger.warning("tracks failed for %s", data["upc"], exc_info=True)
         return data
+
+    def fetch_tracks(self, upc: str) -> str | None:
+        page = self._request(
+            "GET", f"{self.base}/music/getproducttabs",
+            params={"id": upc, "type": "MusicTracks"},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        ).content.decode("utf-8", errors="replace")
+        return "\n".join(
+            re.sub(r"^(\d+) ", r"\1. ", " ".join(li.text().split()))
+            for li in LexborHTMLParser(page).css("#aec-jukebox .jp-playlist li")) or None
 
     def fetch_price(self, upc: str) -> float | None:
         data = self._request(

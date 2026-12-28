@@ -24,7 +24,8 @@ def _build(wp: dict, upc: str, qty: int = 0, dc = None):
          "category_id": cat.get("category_id"), "product_type": cat.get("product_type"),}
     v = {"title": db.variant_title(s), "upc": upc, "inventory_quantity": qty,
          "description": wp.get("description") or "",
-         "release_date": wp.get("release_date") or ""}
+         "release_date": wp.get("release_date") or "",
+         "tracklist": wp.get("tracklist") or ""}
     if wp.get("image_url"):
         v["image_url"] = wp["image_url"]
     if wp.get("price") is not None:

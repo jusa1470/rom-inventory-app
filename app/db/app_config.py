@@ -9,6 +9,7 @@ CONFIG_COLUMNS: set[str] = {
     "shopify_type_ns", "shopify_type_key",
     "shopify_description_ns", "shopify_description_key",
     "shopify_release_date_ns", "shopify_release_date_key",
+    "shopify_tracklist_ns", "shopify_tracklist_key",
     "shopify_variant_tags_ns", "shopify_variant_tags_key",
     "last_shopify_sync", "dry_run", "page_size",
 }

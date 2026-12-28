@@ -28,6 +28,8 @@ class SettingsIn(BaseModel):
     shopify_description_key: NonEmpty
     shopify_release_date_ns: NonEmpty
     shopify_release_date_key: NonEmpty
+    shopify_tracklist_ns: NonEmpty
+    shopify_tracklist_key: NonEmpty
     shopify_variant_tags_ns: NonEmpty
     shopify_variant_tags_key: NonEmpty
     dry_run: bool

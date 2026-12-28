@@ -12,16 +12,16 @@ export function resolveConflicts(list, changes = []) {
       <select class="input" data-all><option value="">Apply to all…</option>${opts([...new Set(list.flatMap(c => c.options))])}</select>
       <div class="modal-fit"><table><tbody>${list.map((c, i) => `<tr data-i="${i}">
         <td>${esc(c.label)}</td><td>Was: ${esc(c.old)}</td><td>Shopify: ${esc(c.now)}</td><td>Mine: ${esc(c.mine)}</td>
-        <td><select class="input">${opts(c.options)}</select><input class="input" value="${esc(c.mine)}" hidden></td></tr>`).join('')}</tbody></table>${changes.length ? `<p class="muted">Also changed in Shopify (info only)</p>${changes.map(c => `<div class="muted">${esc(c.label)}: ${esc(c.old)} → ${esc(c.now)}</div>`).join('')}` : ''}</div>
+        <td><select class="input">${opts(c.options)}</select>${c.id.endsWith('|tracklist') ? `<textarea class="input tracks" data-edit hidden>${esc(c.mine)}</textarea>` : `<input class="input" data-edit value="${esc(c.mine)}" hidden>`}</td></tr>`).join('')}</tbody></table>${changes.length ? `<p class="muted">Also changed in Shopify (info only)</p>${changes.map(c => `<div class="muted">${esc(c.label)}: ${esc(c.old)} → ${esc(c.now)}</div>`).join('')}` : ''}</div>
         <div class="dialog-actions"><button class="btn btn-primary" value="ok">Apply</button><button class="btn btn-ghost" value="">Cancel</button></div></form>`, {
           width: '96vw',
           onClose: d => done(d.returnValue === 'ok' ? Object.fromEntries(rows.map(r => {
             const c = list[r.dataset.i];
-            return [c.id, { choice: r.querySelector('select').value, value: r.querySelector('input').value, now: c.now }];
+            return [c.id, { choice: r.querySelector('select').value, value: r.querySelector('[data-edit]').value, now: c.now }];
           })) : null),
         });
         const rows = [...d.querySelectorAll('tr[data-i]')];
-    const sync = r => { r.querySelector('input').hidden = r.querySelector('select').value !== 'edit'; };
+        const sync = r => { r.querySelector('[data-edit]').hidden = r.querySelector('select').value !== 'edit'; };
     d.addEventListener('change', e => {
       if (e.target.matches('[data-all]')) {
         rows.forEach(r => {

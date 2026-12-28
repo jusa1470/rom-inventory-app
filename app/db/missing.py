@@ -21,12 +21,12 @@ FIELDS = {
         "image": "NOT EXISTS (SELECT 1 FROM shopify_images i WHERE i.product_id=v.product_id "
                  "AND i.media_id=v.media_id AND COALESCE(i.url,'')!='')",
         "price": _NUM("v.price"), "cost": _NUM("v.cost"), "weight": f"({_NUM('v.weight')} OR {_E('v.weight_unit')})",
-        "release_date": _E("v.release_date"), "upc": _E("v.upc"),
+        "release_date": _E("v.release_date"), "tracklist": _E("v.tracklist"), "upc": _E("v.upc"),
         "description": _E("v.description"), "variant_tags": _E("v.variant_tags"),
     },
 }
 OPTIONAL = {"products": {"genres", "image", "weight", "upc"},
-            "variants": {"image", "description", "variant_tags"}}
+            "variants": {"image", "description", "tracklist", "variant_tags"}}
 _IDX: dict = {"key": None, "data": None}
 _cache: dict = {"key": None, "items": None}
 
@@ -52,8 +52,8 @@ def _sug(kind, w, dc=None, genres=False, need=None):
              "genres": ", ".join(g for g in genres_for(w, dc).split(",") if g) if genres else ""}
     else:
         d = {"title": variant_title(s) if t else None, "image": w.get("image_url"),
-             "release_date": w.get("release_date"), "upc": w.get("upc"),
-             "description": w.get("description"),
+             "release_date": w.get("release_date"), "tracklist": w.get("tracklist"),
+             "upc": w.get("upc"), "description": w.get("description"),
              "cost": None if cost is None else f"{cost:.2f}",
              "price": None if cost is None else f"{sell_price(cost):.2f}",
              "weight": to_lbs(w.get("weight"), w.get("weight_unit"))}
@@ -171,7 +171,7 @@ def _product_sug(r, sug, tags, cat, ptype):
 
 def _optional(kind, is_media, used_row) -> list[str]:
     if kind == "variants":
-        return ["image", "description", "variant_tags"]
+        return ["image", "description", "tracklist", "variant_tags"]
     if not is_media:
         return ["image", "weight", "upc"]
     return ["image", "cost"] if used_row else ["image", "genres"]

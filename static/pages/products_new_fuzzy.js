@@ -37,7 +37,7 @@ export function bindFuzzy(body, cat, cats, used, state) {
     
       const useWm = (w) => {
         state.extra = {};
-        ["edition", "color", "attributes", "upc", "release_date", "cost", "price"]
+        ["edition", "color", "attributes", "upc", "release_date", "tracklist", "cost", "price"]
           .forEach((k) => { /** @type {HTMLInputElement} */ (q("v", k)).value = k === "edition" ? "Standard" : ""; });
         for (const [g, d] of [["p", w.prefill.product], ["v", w.prefill.variant]])
           for (const [k, val] of Object.entries(d)) {

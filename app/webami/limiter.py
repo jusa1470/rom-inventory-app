@@ -90,7 +90,6 @@ class AdaptiveLimiter:
                 else:
                     # Higher concurrency didn't improve throughput
                     self.limit = self._best_limit
-                    self._cool_until = now + 2
                     self._cv.notify_all()
 
             elif self.limit == self._best_limit:

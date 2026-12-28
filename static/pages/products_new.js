@@ -149,7 +149,7 @@ export class NewProduct {
     
     _variantPayload(v, used) {
       const o = { title: used ? "Default Title" : variantTitle(v.edition, v.color, v.attributes) };
-      for (const k of ["upc", "description", "release_date", "price", "cost", "image_url"]) if (v[k]) o[k] = v[k];
+      for (const k of ["upc", "description", "release_date", "tracklist", "price", "cost", "image_url"]) if (v[k]) o[k] = v[k];
       if (v.inventory_quantity !== "" && v.inventory_quantity != null) o.inventory_quantity = parseInt(v.inventory_quantity, 10) || 0;
       if (v.weight) o.weight = parseFloat(v.weight);
       return o;

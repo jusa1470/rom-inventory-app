@@ -30,6 +30,7 @@ body.innerHTML = `
     <div class="form-grid" ${used ? 'style="display:none"' : ""}>${f("v", "edition", "Edition", "Standard")}${f("v", "color", "Color")}${f("v", "attributes", "Attributes")}</div>
     <div class="section-label">Identifiers</div>
     <div class="form-grid">${f("v", "upc", "UPC")}${f("v", "release_date", "Release date")}</div>
+    <div class="input-group"><label class="input-label">Tracklist</label><textarea class="input tracks" data-g="v" data-k="tracklist"></textarea></div>
     <div class="section-label">Pricing &amp; stock</div>
     <div class="form-grid">${f("v", "cost", "Cost")}${f("v", "price", "Price")}${f("v", "inventory_quantity", "Qty", "0")}${f("v", "weight", "Weight (lbs)")}</div>
   </div>`;
