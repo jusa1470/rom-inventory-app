@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from app import config, db, rules
 from app.auth import get_creds, require_session
 from app.db.connection import strip_gid
+from app.db.discogs_links import prefer_discogs
 from app.db.webami_products import match_score
 from app.routes.common import discogs, shopify, webami
 from app.routes.sync_api import sync_after_push
@@ -76,6 +77,7 @@ def _cat(client, name: str):
 
 
 def _prefill(w: dict, upc: str, dc=None) -> dict:
+    w = prefer_discogs(w, upc)
     s = db.suggest_parts(w)
     vendor = db.canon(w.get("artist") or w.get("vendor"))
     inch = inch_of(w.get("product_type"))
@@ -317,7 +319,7 @@ def _verify(client, p, r, direct):
             return None
     sc, hit = match_score(p, {"upc": r["upc"], "title": page["title"]})
     canon = db.canon(artist)
-    return {"id": None, "score": sc, "upc_match": hit, "title": page["title"], "artist": artist,
+    return prefer_discogs({"id": None, "score": sc, "upc_match": hit, "title": page["title"], "artist": artist,
             "features": page.get("features"), "description": page.get("description"),
             "release_date": page.get("release_date"), "tracklist": page.get("tracklist"),
             "image_url": page.get("image_url"), "genres": page.get("genres"), 
@@ -325,7 +327,7 @@ def _verify(client, p, r, direct):
             "product_type": page.get("product_type") or r["format"],
             "upc": r["upc"], "price": page.get("price"), "canon_artist": canon,
             "tier": 2, "source": "search (page verified)", "kw_extra": extra,
-            "artist_match": norm(canon) == norm(db.canon(p["vendor"]))}
+            "artist_match": norm(canon) == norm(db.canon(p["vendor"]))})
 
 
 def _search_webami(client, p, v, seen):

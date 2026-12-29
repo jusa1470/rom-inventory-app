@@ -150,6 +150,20 @@ MIGRATIONS: list[str] = [
         genres       TEXT,
         resource_url TEXT
     );
+    CREATE TABLE IF NOT EXISTS discogs_releases (
+        release_id      INTEGER PRIMARY KEY, 
+        master_id       INTEGER, 
+        tracklist       TEXT, 
+        genres          TEXT
+    );
+    CREATE TABLE IF NOT EXISTS upc_discogs (
+        upc             TEXT PRIMARY KEY, 
+        release_id      INTEGER
+    );
+    CREATE TABLE variant_discogs (
+        variant_id      TEXT PRIMARY KEY, 
+        release_id      INTEGER
+    );
     CREATE TABLE IF NOT EXISTS discogs_misses (
         title_norm TEXT NOT NULL,
         artist_norm TEXT NOT NULL,
@@ -244,10 +258,10 @@ MIGRATIONS: list[str] = [
     CREATE INDEX IF NOT EXISTS idx_webami_items_pid_null    ON webami_order_items(product_id) WHERE product_id IS NULL;
     CREATE INDEX IF NOT EXISTS idx_price_checks_status      ON price_checks(status);
     CREATE INDEX IF NOT EXISTS idx_receipts_order           ON receipts(order_guid, upc);
-    CREATE INDEX IF NOT EXISTS idx_products_vendor ON shopify_products(LOWER(TRIM(COALESCE(vendor,''))));
-    CREATE INDEX IF NOT EXISTS idx_receipts_active ON receipts(order_guid, upc) WHERE reversed_at IS NULL;
-    CREATE INDEX IF NOT EXISTS idx_items_order_upc ON webami_order_items(order_guid, upc);
-    CREATE INDEX IF NOT EXISTS idx_missing_queue_kind ON missing_queue(kind, id);
+    CREATE INDEX IF NOT EXISTS idx_products_vendor          ON shopify_products(LOWER(TRIM(COALESCE(vendor,''))));
+    CREATE INDEX IF NOT EXISTS idx_receipts_active          ON receipts(order_guid, upc) WHERE reversed_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_items_order_upc          ON webami_order_items(order_guid, upc);
+    CREATE INDEX IF NOT EXISTS idx_missing_queue_kind       ON missing_queue(kind, id);
 
     CREATE VIEW IF NOT EXISTS shopify_upcs AS
         SELECT upc, product_id, NULL AS variant_id, 'product' AS source
@@ -255,6 +269,17 @@ MIGRATIONS: list[str] = [
         UNION ALL
         SELECT upc, product_id, variant_id, 'variant'
           FROM shopify_variants WHERE upc IS NOT NULL AND upc != '';
+    CREATE VIEW IF NOT EXISTS product_links AS
+        SELECT k.upc, v.product_id AS shopify_product_id, v.variant_id,
+               i.product_id AS webami_id, r.release_id, r.master_id
+        FROM (SELECT upc FROM shopify_variants UNION
+              SELECT value FROM webami_product_ids WHERE kind='upc' UNION
+              SELECT upc FROM upc_discogs) k
+        LEFT JOIN shopify_variants v ON v.upc=k.upc
+        LEFT JOIN webami_product_ids i ON i.kind='upc' AND i.value=k.upc
+        LEFT JOIN upc_discogs u ON u.upc=k.upc
+        LEFT JOIN discogs_releases r ON r.release_id=u.release_id
+        WHERE COALESCE(k.upc,'')!='';
     """,
 ]
 

@@ -61,7 +61,7 @@ def dump_ready() -> bool:
 def genres_for(w: dict, client=None) -> str:
     title = simplify(w.get("title"))
     artist = canon(w.get("artist") or w.get("vendor"))
-    g = get_discogs_genres(title, artist) or _dump_genres(title, artist)
+    g = w.get("discogs_genres") or get_discogs_genres(title, artist) or _dump_genres(title, artist)
     global _blocked_until
     if not g and client and title and artist and not _recent_miss(title, artist) and not discogs_wait():
         try:

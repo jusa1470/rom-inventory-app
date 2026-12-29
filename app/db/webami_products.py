@@ -4,6 +4,7 @@ from difflib import SequenceMatcher
 from app import config, db
 from app.db.artists import alias_map, canon, key
 from app.db.connection import get_conn, rows, transaction
+from app.db.discogs_links import prefer_discogs
 from app.db.flags import insert_flag
 from app.rules import media_sql, used_sql
 from app.webami.webami_classify import kw_eval, suggest_parts, variant_title
@@ -145,7 +146,7 @@ def get_webami_product_by_id(product_id: int):
     p["ids"] = rows(conn.execute(
         "SELECT kind, value, first_seen, last_seen FROM webami_product_ids "
         "WHERE product_id=? ORDER BY kind, first_seen", (product_id,)).fetchall())
-    return p
+    return prefer_discogs(p)
 
 
 def mark_all_stale(days: int = 30) -> None:
@@ -174,7 +175,7 @@ def _index() -> dict:
             "FROM webami_products "
             "WHERE upc IS NOT NULL AND upc != ''").fetchall()):
         for t in tokens(w["artist"]):
-            idx.setdefault(t, []).append(w)
+            idx.setdefault(t, []).append(prefer_discogs(w))
     return idx
 
 
@@ -404,6 +405,7 @@ def fuzzy_webami(title: str, vendor: str = "", type: str = "", limit: int = 8) -
             out.append({**w, "score": score})
     out = _top(out, limit)
     for w in out:
+        prefer_discogs(w)
         w["suggested"] = suggest_parts(w)
         w["canon_artist"] = canon(w["artist"], amap)
     decorate_candidates("", out)

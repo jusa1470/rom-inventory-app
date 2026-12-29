@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from app import config, db, jobs
 from app.auth import get_creds, require_session
+from app.discogs.discogs_client import DiscogsClient
 
 
 router = APIRouter(
@@ -36,7 +37,7 @@ def start_shopify_sync(full: bool = False, creds: dict = Depends(get_creds)):
 def start_webami_sync(creds: dict = Depends(get_creds)):
     return _launch(creds, _WM, "WebAMI Sync", jobs.run_webami_sync,
                config.WEBAMI_BASE_URL, creds["webami_username"], creds["webami_password"],
-               also=("WebAMI Products", "WebAMI Refresh"))
+               _dc(creds), also=("WebAMI Products", "WebAMI Refresh"))
 
 
 @router.get("/webami-stats")
@@ -76,14 +77,14 @@ def start_webami_resolve(rebuild: bool = False, since: str | None = _DATE,
                          creds: dict = Depends(get_creds)):
     return _launch(creds, _WM, "WebAMI Products", jobs.run_webami_resolve,
                config.WEBAMI_BASE_URL, creds["webami_username"], creds["webami_password"],
-               rebuild, since, also=("WebAMI Sync", "WebAMI Refresh"))
+               rebuild, since, _dc(creds), also=("WebAMI Sync", "WebAMI Refresh"))
 
 
 @router.post("/webami-refresh")
 def start_webami_refresh(before: str | None = _DATE, creds: dict = Depends(get_creds)):
     return _launch(creds, _WM, "WebAMI Refresh", jobs.run_webami_refresh,
                config.WEBAMI_BASE_URL, creds["webami_username"], creds["webami_password"],
-               before, also=("WebAMI Sync", "WebAMI Products"))
+               before, None, also=("WebAMI Sync", "WebAMI Products"))
 
 
 @router.post("/prices")
@@ -108,3 +109,7 @@ def start_discogs_dump(download: bool = True, path: str | None = None):
     if not download and not p.exists():
         raise HTTPException(400, f"File not found: {p}")
     return _launch({}, (), "Discogs Dump", jobs.run_discogs_import, str(p), download)
+
+def _dc(creds):
+    k, s = creds.get("discogs_consumer_key"), creds.get("discogs_consumer_secret")
+    return DiscogsClient(config.DISCOGS_BASE_URL, k, s) if k and s else None

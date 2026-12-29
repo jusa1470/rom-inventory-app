@@ -11,7 +11,8 @@ def shopify(creds: dict) -> ShopifyClient:
 
 def webami(creds: dict) -> WebamiClient:
     return WebamiClient(config.WEBAMI_BASE_URL,
-                        creds.get("webami_username"), creds.get("webami_password"))
+                        creds.get("webami_username"), creds.get("webami_password"),
+                        discogs(creds))
 
 
 def discogs(creds: dict) -> DiscogsClient:

@@ -1,6 +1,7 @@
 from app import config
 from app.db.artists import alias_map, canon
 from app.db.connection import get_conn, rows, transaction
+from app.db.discogs_links import prefer_discogs, variant_release
 from app.db.discogs_products import genres_for
 from app.db.prices import sell_price
 from app.db.shopify_products import get_product_detail
@@ -36,7 +37,7 @@ def _wm(c, upc):
          or c.execute("SELECT w.* FROM webami_products w JOIN webami_product_ids i "
                       "ON i.product_id=w.id WHERE i.kind='upc' AND i.value=? LIMIT 1",
                       (upc,)).fetchone())
-    return dict(r) if r else None
+    return prefer_discogs(dict(r), upc) if r else None
 
 
 def _sug(kind, w, dc=None, genres=False, need=None):
@@ -197,6 +198,9 @@ def _enrich(conn, kind, r, flags, fields, use, staged, cache, dc=None):
     if cat:
         fb = {"type": cat["name"], "product_type": cat["product_type"], "category": cat["category"]}
         sug = {**{k: v for k, v in fb.items() if k in r["missing"]}, **sug}
+    for k, val in variant_release(r["product_id"], r["variant_id"]).items():
+        if val and k in r["missing"]:
+            sug[k] = val.replace(",", ", ") if k == "genres" else val
     if products:
         _product_sug(r, sug, tags, cat, ptype)
     r["suggest"] = sug
