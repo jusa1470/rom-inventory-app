@@ -10,6 +10,7 @@ import requests
 from selectolax.lexbor import LexborHTMLParser
 
 from app import config
+from app.genius import genius_client
 from app.webami.webami_helper import norm, simplify
 from app.webami.limiter import AdaptiveLimiter
 
@@ -250,7 +251,8 @@ def find_match(results: list[dict], title: str, artist: str, fmt: str) -> str | 
 
 
 class WebamiClient:
-    def __init__(self, base_url: str, username: str, password: str):
+    def __init__(self, base_url: str, username: str, password: str, discogs=None):
+        self._discogs = discogs
         self.base = base_url.rstrip("/")
         self._user, self._pw = username, password
         self._local = threading.local()
@@ -332,15 +334,11 @@ class WebamiClient:
         data = parse_product(self._get(href))
         if data.get("upc"):
             try:
-                data["price"] = data["your_price"] = self.fetch_price(data["upc"])
-            except Exception:
-                logger.warning("priceavail failed for %s", data["upc"], exc_info=True)
-            try:
                 data["tracklist"] = self.fetch_tracks(data["upc"])
             except Exception:
                 logger.warning("tracks failed for %s", data["upc"], exc_info=True)
         return data
-
+    
     def fetch_tracks(self, upc: str) -> str | None:
         page = self._request(
             "GET", f"{self.base}/music/getproducttabs",

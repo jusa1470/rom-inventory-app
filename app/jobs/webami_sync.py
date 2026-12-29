@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 
 from app import config, db
+from app.db.discogs_links import link_discogs
 from app.jobs.tracker import final_status, is_cancelled, update
 from app.webami import WebamiClient
 from app.webami.webami_client import find_match
@@ -10,9 +11,10 @@ from app.webami.webami_client import find_match
 logger = logging.getLogger(__name__)
 
 
-def run_webami_sync(job_id: str, base_url: str, username: str, password: str) -> dict:
+def run_webami_sync(job_id: str, base_url: str, username: str, password: str,
+                    discogs=None) -> dict:
     try:
-        return _sync(job_id, base_url, username, password)
+        return _sync(job_id, base_url, username, password, discogs)
     except Exception as exc:
         db.log_sync("webami_sync", "error", str(exc))
         raise
@@ -88,8 +90,8 @@ def _resolve(client: WebamiClient, job_id: str, since: str | None = None) -> int
     return errors
 
 
-def _sync(job_id, base_url, username, password) -> dict:
-    client = WebamiClient(base_url, username, password)
+def _sync(job_id, base_url, username, password, discogs=None) -> dict:
+    client = WebamiClient(base_url, username, password, discogs)
     update(job_id, message="Listing WebAMI orders…")
     new = client.list_new_orders(db.get_known_order_guids(), db.get_incomplete_order_guids())
     update(job_id, total=len(new), unit="orders", message=f"Fetching {len(new)} new orders…")
@@ -114,6 +116,8 @@ def _sync(job_id, base_url, username, password) -> dict:
 
     if not is_cancelled(job_id):
         errors += _resolve(client, job_id)
+        update(job_id, message="Linking Discogs…")
+        link_discogs(discogs, lambda: is_cancelled(job_id))
     status = final_status(job_id, errors)
     db.log_sync("webami_sync", status, f"synced:{synced} errors:{errors}")
     update(job_id, progress=synced + errors,
@@ -122,13 +126,15 @@ def _sync(job_id, base_url, username, password) -> dict:
 
 
 def run_webami_resolve(job_id: str, base_url: str, username: str, password: str,
-                       rebuild: bool = False, since: str | None = None) -> dict:
+                       rebuild: bool = False, since: str | None = None,
+                       discogs=None) -> dict:
     try:
-        client = WebamiClient(base_url, username, password)
+        client = WebamiClient(base_url, username, password, discogs)
         if rebuild:
             update(job_id, message="Clearing WebAMI products…")
             db.reset_webami_products()
         errors = _resolve(client, job_id, None if rebuild else since)
+        link_discogs(discogs, lambda: is_cancelled(job_id))
     except Exception as exc:
         db.log_sync("webami_resolve", "error", str(exc))
         raise
@@ -139,9 +145,9 @@ def run_webami_resolve(job_id: str, base_url: str, username: str, password: str,
 
 
 def run_webami_refresh(job_id: str, base_url: str, username: str, password: str,
-                       before: str | None = None) -> dict:
+                       before: str | None = None, discogs=None) -> dict:
     try:
-        client = WebamiClient(base_url, username, password)
+        client = WebamiClient(base_url, username, password, discogs)
         targets = db.get_refresh_targets(before)
         total = len(targets)
         update(job_id, total=total, progress=0, unit="products",

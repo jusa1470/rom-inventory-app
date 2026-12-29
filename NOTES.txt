@@ -65,3 +65,5 @@ TODO:
 -  Emerald w/ White Splatter wasn't picked up - it just said colored Vinyl
     - may need a hierarchy of prefered words/place
 - if image blob doesn't exist in webami anymore then what?
+- if price is emtpy, autofill should always calculate it
+- missing page: used should be: Category: Vinyl, Product type: Used, Type: Vinyl

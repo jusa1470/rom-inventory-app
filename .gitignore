@@ -11,5 +11,6 @@ vault.enc
 shopify_token.py
 *.log
 tmp.json
-discogs_masters.xml.gz
+discogs_masters.xml*
+discogs_releases.xml*
 *.sql

@@ -20,10 +20,8 @@ class DiscogsClient:
     
     def _get(self, url, params=None):
         with self._lock:
-            if self._remaining <= 1:
-                sleep(1.1)
-        r = self.session.get(url, params=params, timeout=30)
-        self._remaining = int(r.headers.get("X-Discogs-Ratelimit-Remaining", 60))
+            sleep(1.05)
+            r = self.session.get(url, params=params, timeout=30)
         if r.status_code == 429:
             raise DiscogsRateLimit(float(r.headers.get("Retry-After") or 60))
         r.raise_for_status()
@@ -40,3 +38,23 @@ class DiscogsClient:
         return {"master_id": x["id"], "title": t or a, "artist": a if t else artist,
                 "anv": "", "resource_url": x.get("resource_url", ""),
                 "genres": ",".join(clean_genre(g) for g in x.get("genre", []))}
+        
+    def release(self, upc):
+        def get(path, params=None):
+            for _ in range(3):
+                try:
+                    return self._get(f"{self.base_url}{path}", params).json()
+                except DiscogsRateLimit as e:
+                    sleep(e.retry_after)
+            return self._get(f"{self.base_url}{path}", params).json()
+
+        res = get("/database/search", {"barcode": upc, "type": "release", "per_page": 1})["results"]
+        if not res:
+            return {}
+        rid = res[0]["id"]
+        full = get(f"/releases/{rid}")
+        tracks = [t for t in full["tracklist"] if t["type_"] != "heading"]
+        return {"release_id": rid,
+                "master_id": full.get("master_id"),
+                "tracklist": "\n".join(f"{i}. {t['title']}" for i, t in enumerate(tracks, 1)) or None,
+                "genres": ",".join(clean_genre(g) for g in full.get("genres", []))}
