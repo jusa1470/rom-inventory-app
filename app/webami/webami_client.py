@@ -10,7 +10,6 @@ import requests
 from selectolax.lexbor import LexborHTMLParser
 
 from app import config
-from app.genius import genius_client
 from app.webami.webami_helper import norm, simplify
 from app.webami.limiter import AdaptiveLimiter
 
@@ -20,7 +19,7 @@ FORMATS = {
     "LP": "LP Vinyl",
     "CD": "CD",
     "Cassette": "Cassette",
-}  # order-line format -> search format; add others as found
+}
 
 
 def _txt(el) -> str:

@@ -160,6 +160,10 @@ MIGRATIONS: list[str] = [
         upc             TEXT PRIMARY KEY, 
         release_id      INTEGER
     );
+    CREATE TABLE variant_discogs (
+        variant_id      TEXT PRIMARY KEY, 
+        release_id      INTEGER
+    );
     CREATE TABLE IF NOT EXISTS discogs_misses (
         title_norm TEXT NOT NULL,
         artist_norm TEXT NOT NULL,
