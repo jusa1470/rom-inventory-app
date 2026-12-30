@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -17,6 +18,7 @@ from app.webami.webami_helper import WEBAMI_FMT, inch_of, norm, to_lbs
 router = APIRouter(
     prefix="/api/products", tags=["products"], dependencies=[Depends(require_session)]
 )
+_pool = ThreadPoolExecutor(8)
 
 
 class ProductIn(BaseModel):
@@ -158,7 +160,7 @@ def new_options():
     cats = config.PRODUCT_CATEGORIES
     return {**db.get_filter_options(), "categories": cats,
             "type": [c["name"] for c in cats],
-            "product_type": list(dict.fromkeys(c["product_type"] for c in cats))}
+            "product_type": list(dict.fromkeys([*(c["product_type"] for c in cats), "Used"]))}
 
 
 @router.get("/fuzzy")
@@ -213,6 +215,9 @@ def create_product(body: ProductUpdate, creds: dict = Depends(get_creds)):
         return {"ok": True, "dry_run": True}
     p = body.product.model_dump(exclude_unset=True)
     vs = [v.model_dump(exclude_unset=True) for v in body.variants]
+    p["tags"] = rules.default_product_tags(p)
+    for v in vs:
+        rules.tag_variant(v)
     miss = rules.check_new(p, vs)
     if miss:
         raise HTTPException(400, f"Missing: {', '.join(miss)}")
@@ -333,14 +338,8 @@ def _verify(client, p, r, direct):
 def _search_webami(client, p, v, seen):
     stype = p.get("type") or p.get("product_type") or ""
     results, direct = _search_results(client, p, v, WEBAMI_FMT.get(stype, ""), seen)
-    found = []
-    for r in results[:8]:
-        if r["upc"] in seen or not db.format_ok(stype, r["format"]):
-            continue
-        c = _verify(client, p, r, direct)
-        if c:
-            found.append(c)
-    return found
+    todo = [r for r in results[:8] if r["upc"] not in seen and db.format_ok(stype, r["format"])]
+    return [c for c in _pool.map(lambda r: _verify(client, p, r, direct), todo) if c]
 
 
 @router.get("/{product_id}/webami-suggestions")
@@ -358,7 +357,7 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
         p["upc"] = upc
         v = {**(v or {}), "upc": upc}
     cands = db.suggest_local(p)
-    if search or upc or not any(c["tier"] == 1 for c in cands):
+    if search or not any(c["tier"] == 1 and (not upc or c["upc"] == upc) for c in cands):
         try:
             cands += _search_webami(webami(creds), p, v, {c["upc"] for c in cands})
         except Exception as e:
@@ -370,7 +369,12 @@ def webami_suggestions(product_id: str, search: bool = False, variant_id: str | 
     for i, c in enumerate(cands):
         c["suggested"] = db.suggest_parts(c)
         c["defaults"] = _defaults(config.type_for_format(c.get("product_type")) or "")
-        c["genres"] = db.genres_for(c, dc)
+        c["genres"] = db.genres_for(c, dc if i == 0 else None)
+        d = c["defaults"]
+        d["tags"] = ", ".join(rules.default_product_tags(
+            {"title": p["title"], "tags": p.get("tags"), "genres": c["genres"]},
+            d.get("type") or p.get("type")))
+        c["suggested"]["variant_tags"] = rules.default_variant_tags(c["suggested"]["edition"])
     out = {"items": cands, "genres": db.genres_for(
         {"title": p["title"], "artist": p["vendor"],
          "genres": (cands[0].get("genres") if cands else "")}, dc)}
@@ -405,6 +409,8 @@ def update_product_fields(product_id: str, body: ProductUpdate, creds: dict = De
     all_vs = [v.model_dump(exclude_unset=True) for v in body.variants]
     new_vs = [v for v in all_vs if not v.get("id")]
     vs = [v for v in all_vs if v.get("id")]
+    for v in new_vs:
+        rules.tag_variant(v)
     client, cfg = shopify(creds), db.get_config()
     changes: list = []
     old = db.get_product_detail(product_id)
@@ -429,6 +435,10 @@ def update_product_fields(product_id: str, body: ProductUpdate, creds: dict = De
             client.update_product(product_id, p, cfg)
         if vs:
             client.update_variants(product_id, vs, cfg)
+        for v in vs:
+            if v.get("image_url"):
+                with suppress(Exception):
+                    client.set_variant_image(product_id, v["id"], v["image_url"])
         existing = (db.get_product_detail(product_id) or {}).get("variants", [])
         only_default = len(existing) == 1 and (
             not existing[0]["title"] or existing[0]["title"] == "Default Title")

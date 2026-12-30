@@ -18,7 +18,7 @@ body.innerHTML = `
     </div>
     <div class="form-grid">
       ${s("p", "type", "Type", o.type, cat.name)}
-      ${s("p", "product_type", "Product type", o.product_type, cat.product_type)}
+      ${s("p", "product_type", "Product type", o.product_type, used && cat.media ? "Used" : cat.product_type)}
       ${s("p", "category", "Category", cats.map((c) => c.category), cat.category)}
       ${s("p", "status", "Status", ["ACTIVE", "DRAFT", "ARCHIVED"], "ACTIVE")}
       ${f("p", "genres", "Genres (comma separated)")}

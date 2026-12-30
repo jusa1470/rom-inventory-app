@@ -132,6 +132,10 @@ def _color(S):
         c = re.sub(r"(?i)\b(limited|exclusive|edition)\b\s*", "", c).strip()
         c = re.sub(r"(?i)^.*\bon\s+(?=\S)", "", c).strip()
         c = re.sub(r"(?i)^\d+\s*-?\s*(lp|cd)s?(\s+set)?\s*", "", c).strip()
+    if c:
+        c = re.sub(r"(?i)\bmarbled\b", "Marble", c)
+        c = re.sub(r"(?i)\bmarble\b(?=.*\bmarble\b)", "", c)
+        c = _tidy(re.sub(r"(?i)(?<!-)\bcolou?red\b", "", c)) or c
     if st["pic"]:
         color = "Zoetrope Picture Disc Vinyl" if zoe else "Picture Disc Vinyl"
     elif c:
@@ -145,6 +149,8 @@ def _edition(S, c):
     st, ed = S.st, S.ed
     ann = st["anniv"]
     seen: set[str] = set()
+    if any(norm(a) == "extended play" for a in S.at):
+        ed = [x for x in ed if norm(x) != "extended"]
     if c:
         ed = [re.sub(rf"(?i)\s+{re.escape(c)}$", "", x) or x for x in ed]
     ed = [x for x in ed if not (norm(x) in seen or seen.add(norm(x)))]

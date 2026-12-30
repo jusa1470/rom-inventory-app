@@ -1,4 +1,4 @@
-from app import config, db
+from app import config, db, rules
 from app.webami.webami_helper import to_lbs
 
 
@@ -32,6 +32,8 @@ def _build(wp: dict, upc: str, qty: int = 0, dc = None):
         v |= {"cost": f"{wp['price']:.2f}", "price": f"{db.sell_price(wp['price']):.2f}"}
     if wp.get("weight") is not None:
         v["weight"] = to_lbs(wp["weight"], wp.get("weight_unit"))
+    p["tags"] = rules.default_product_tags(p)
+    rules.tag_variant(v)
     return p, v
 
 

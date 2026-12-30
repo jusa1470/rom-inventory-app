@@ -69,7 +69,9 @@ export function bindRules(body, cats, isNew) {
       const category = /** @type {HTMLSelectElement | null} */ (pf2("category"));
   
       if (productType) {
-        productType.value = c.product_type;
+        const used = /- u$/i.test(pf2("title")?.value.trim() || "") ||
+          (pf2("tags")?.value.toLowerCase().includes("used") ?? false);
+        productType.value = used && c.media ? "Used" : c.product_type;
         productType.dispatchEvent(new Event("input"));
       }
   

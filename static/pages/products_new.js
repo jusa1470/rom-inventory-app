@@ -88,7 +88,7 @@ export class NewProduct {
       q("p", "type").addEventListener("change", (e) => {
         const c = cats.find((x) => x.name === e.target.value);
         if (!c) return;
-        q("p", "product_type").value = c.product_type;
+        q("p", "product_type").value = used && c.media ? "Used" : c.product_type;
         q("p", "category").value = c.category;
       });
       q("v", "cost").addEventListener("input", (e) => {

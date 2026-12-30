@@ -47,9 +47,9 @@ _COLOR_WORDS = [
     "custard", "forest", "ice", "sand", "sunrise", "sunset", "sun", "sangria", "candy cane",
     "vanilla", "citrus", "seafoam", "royal", "blush", "ocean", "evergreen", "moonstone",
     "eggshell", "coffee", "audiophile", "heavyweight", "ecorecord", "recycled", "biovinyl", "organic earth",
-    "blob", "glass", "hardwood", "fruit punch", "onyx", "opal", "wax", "beige"
+    "blob", "glass", "hardwood", "fruit punch", "onyx", "opal", "wax", "beige", "burgundy"
 ]
-_COLOR_RE = (r"(?:(?:%s)(?:\s+|/|-)?)+\s*(?:vinyl|picture\s+disc)?"
+_COLOR_RE = (r"(?:(?:%s)(?:\s+&\s+|\s+|/|-)?)+\s*(?:vinyl|picture\s+disc)?"
              % "|".join(re.escape(c) for c in sorted(_COLOR_WORDS, key=len, reverse=True)))
 
 
@@ -58,7 +58,7 @@ def _alt(items):
 
 
 _FEAT = re.compile(
-    r"(?<![\w])(?:(?:\d+(?:st|nd|rd|th)\s+anniversary(?:\s+(?:deluxe|remaster|reissue))?)|"
+    r"(?<![\w])(?:extended\s+play|(?:\d+(?:st|nd|rd|th)\s+anniversary(?:\s+(?:deluxe|remaster|reissue))?)|"
     r"(?:\d{4}\s+(?:remaster|reissue|repress|stereo))|(?:\d+\s+year)|"
     r"(?:%s)|(?:%s)|(?:\d{3}[\s-]?g(?:rams?|m)?\s+(?:%s)|\d{3}[\s-]?g(?:rams?|m)?)|"
     r"(?:%s)|picture\s+disc|zoetrope)(?![\w])"

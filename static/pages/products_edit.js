@@ -84,6 +84,7 @@ export class EditProduct {
       const res = await withConflicts(resolutions => isNew 
         ? API.post('/api/products', { product, variants, resolutions }) 
         : API.put(`/api/products/${encodeURIComponent(p.product_id)}`, { product, variants, resolutions, base: p }))
+      if (!res) { btn.disabled = false; btn.textContent = label; return; }
       Modal.close();
       res.dry_run ? Toast.warning('Test mode: nothing written') : Toast.success('Saved to Shopify');
       this._load();

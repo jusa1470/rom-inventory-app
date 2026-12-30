@@ -375,6 +375,7 @@ export class MissingPage {
             (g, resolutions) => API.post("/api/missing/queue/push?sync=false", { keys: g, resolutions }));
           const pushed = results.reduce((n, r) => n + r.pushed, 0);
           pushToast({ errors, dry }, `Pushed ${pushed}`);
+          if (!root.isConnected) return;
           if (dry) return load();
           sel.clear();
           this._resetSel();

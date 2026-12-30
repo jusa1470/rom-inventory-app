@@ -7,6 +7,7 @@ import { ProductDetail } from './products_detail.js';
 import { EditProduct } from './products_edit.js';
 import { NewProduct } from './products_new.js';
 import { listText } from './products_utils.js';
+import { DefaultReview } from './products_defaults.js';
 
 /** @typedef {import("./products_types.js").ProductPageMethods} ProductPageMethods */
 
@@ -99,6 +100,7 @@ export class ProductsPage {
           <input class="input" id="p-search" placeholder="Search all columns — title, vendor, UPC…">
           <label class="check-row" style="margin:0"><input type="checkbox" id="p-default"><span>New media, default variant</span></label>
           <button class="btn btn-primary" id="p-new">New product</button>
+          <button class="btn btn-ghost" id="p-review">Review defaults</button>
         </div>
         <div id="pager-top"></div>
         <div class="table-wrap">
@@ -134,6 +136,7 @@ export class ProductsPage {
         this.page = 1;
         this._load();
       });
+    this.c.querySelector("#p-review").addEventListener("click", () => page._openDefaults());
     await this._load();
   }
 
@@ -310,4 +313,4 @@ export class ProductsPage {
   }
 }
 
-mixin(ProductsPage, NewProduct, EditProduct, ProductDetail, ProductConflict);
+mixin(ProductsPage, NewProduct, EditProduct, ProductDetail, ProductConflict, DefaultReview);

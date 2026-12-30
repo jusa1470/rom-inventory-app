@@ -41,6 +41,9 @@ export function applyRaw(ctx, c, row) {
   set("edition", s.edition);
   set("color", s.color);
   set("attributes", s.attributes);
+  const merge = (a, b) => [...new Set(`${a},${b || ""}`.split(",").map(x => x.trim()).filter(Boolean))].join(", ");
+  const vt = field(row, "variant_tags");
+  if (vt) vt.value = merge(vt.value, s.variant_tags);
   set("upc", c.upc || p.upc);
   set("description", c.description);
   set("release_date", c.release_date);
@@ -96,16 +99,15 @@ export function applyRaw(ctx, c, row) {
   }
 
   const tags = pf("tags");
-  if (df.tags && tags && !tags.value.trim()) tags.value = df.tags;
+  if (df.tags && tags) tags.value = merge(tags.value, df.tags);
 
   updateHandle(pf);
 
-  if (c.price != null && !row.getAttribute("data-vid")) {
-    const cost = field(row, "cost");
-    const price = field(row, "price");
-    if (cost && !cost.value.trim()) set("cost", c.price.toFixed(2));
-    if (price && !price.value.trim()) set("price", sellPrice(c.price));
-  }
+  const cost = field(row, "cost");
+  const price = field(row, "price");
+  if (c.price != null && cost && !cost.value.trim()) set("cost", c.price.toFixed(2));
+  const base = parseFloat(cost?.value);
+  if (price && !(parseFloat(price.value) > 0) && base > 0) set("price", sellPrice(base));
 }
 
 export function localFill(ctx, row, genres = "", parts = null) {
@@ -133,9 +135,9 @@ export function localFill(ctx, row, genres = "", parts = null) {
 
   if (c) {
     set(pr, "type", c.name);
-    set(pr, "product_type", c.product_type);
-
-    const used = /- u$/i.test(title?.value.trim() || "");
+    const used = /- u$/i.test(title?.value.trim() || "") ||
+      (pf("tags")?.value.toLowerCase().includes("used") ?? false);
+    set(pr, "product_type", used && c.media ? "Used" : c.product_type);
     if (c.media) set(pr, "tags", `${used ? "Used" : "New"}, ${c.name}`);
 
     if (category && !category.value) setCategory(category, c.category);

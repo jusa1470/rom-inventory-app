@@ -1,7 +1,8 @@
 /**
  * @typedef {Object} ProductPageMethods
  * @property {() => Promise<void>} _load
- * @property {() => Promise<void>} _openNew
+* @property {() => Promise<void>} _openNew
+* @property {(page?: number) => Promise<any>} _openDefaults
  * @property {(productId: string) => Promise<void>} _openDetail
  * @property {(product: any) => Promise<void>} _openEdit
  * @property {(product: any, search?: boolean) => Promise<void>} _openMatch

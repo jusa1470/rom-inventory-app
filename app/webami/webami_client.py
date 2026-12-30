@@ -336,6 +336,10 @@ class WebamiClient:
                 data["tracklist"] = self.fetch_tracks(data["upc"])
             except Exception:
                 logger.warning("tracks failed for %s", data["upc"], exc_info=True)
+            try:
+                data["price"] = self.fetch_price(data["upc"])
+            except Exception:
+                logger.warning("price failed for %s", data["upc"], exc_info=True)
         return data
     
     def fetch_tracks(self, upc: str) -> str | None:

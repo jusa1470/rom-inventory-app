@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from app.webami.classify_parse import _parse_description, _parse_features, _parse_title
 from app.webami.classify_parts import _attributes, _color, _edition
-from app.webami.webami_helper import _FEAT, _IGNORE_KW, norm, with_inch
+from app.webami.webami_helper import _COLOR_WORDS, _FEAT, _IGNORE_KW, norm, with_inch
 
 
 # ── keyword matching (Shopify variant vs WebAMI product) ─────────────
@@ -45,10 +45,12 @@ _XP = re.compile(r"explicit\s+(?:content|cover|lyrics|version|artwork)"
                  r"(?:\s*/\s*(?:content|cover|lyrics|version|artwork))*", re.I)
 _EXP = re.compile(r"[\[\(]?\s*explicit(?:\s+(?:content|cover|lyrics|version|artwork))*\s*[\]\)]?", re.I)
 _D2C = re.compile(r"(?i)[\[\(]\s*d2c[^\]\)]*[\]\)]|\s+-\s+d2c\b(?:\s+exclusive)?|\bd2c\b(?:\s+exclusive)?")
+_WSLASH = re.compile(r"(?i)\s*\bw/\s*(?=(?:%s)\b)" % "|".join(_COLOR_WORDS))
 
 
 def _clean(s):
-    return _HALF.sub(r"Half \1 & Half \2", _EXP.sub(" ", _XP.sub(" ", _D2C.sub(" ", s or ""))))
+    s = _WSLASH.sub(" & ", s or "")
+    return _HALF.sub(r"Half \1 & Half \2", _EXP.sub(" ", _XP.sub(" ", _D2C.sub(" ", s))))
 
 
 def _state(w):

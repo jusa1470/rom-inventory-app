@@ -6,7 +6,7 @@ from app.db.discogs_products import genres_for
 from app.db.prices import sell_price
 from app.db.shopify_products import get_product_detail
 from app.db.webami_products import _index, cached_index, suggest_local
-from app.rules import is_used, media_sql, type_sql, used_sql
+from app.rules import MEDIA, default_product_tags, default_variant_tags, is_used, media_sql, type_sql, used_sql
 from app.webami.webami_classify import suggest_parts, variant_title
 from app.webami.webami_helper import SHOPIFY_TYPE, to_lbs
 
@@ -41,7 +41,7 @@ def _wm(c, upc):
 
 
 def _sug(kind, w, dc=None, genres=False, need=None):
-    t = need is None or "title" in need
+    t = need is None or bool({"title", "variant_tags"} & need)
     s = suggest_parts(w) if t else {}
     fmt = (config.type_for_format(w.get("product_type"))
            or SHOPIFY_TYPE.get((w.get("product_type") or "").strip().lower(), ""))
@@ -58,6 +58,8 @@ def _sug(kind, w, dc=None, genres=False, need=None):
              "cost": None if cost is None else f"{cost:.2f}",
              "price": None if cost is None else f"{sell_price(cost):.2f}",
              "weight": to_lbs(w.get("weight"), w.get("weight_unit"))}
+    if kind == "variants" and t:
+        d["variant_tags"] = default_variant_tags(d["title"])
     return {k: str(v) for k, v in d.items() if v not in (None, "", 0)}
 
 
@@ -68,7 +70,8 @@ def _mm_sql():
     e = lambda c: f"COALESCE({c},'')"
     return (f"(({e('p.type')}!='' OR {e('p.product_type')}!='' OR {e('p.category_name')}!='') "
             f"AND NOT EXISTS (SELECT 1 FROM (SELECT column1 t, column2 pt, column3 c FROM (VALUES {vals})) m "
-            f"WHERE ({e('p.type')}='' OR p.type=m.t) AND ({e('p.product_type')}='' OR p.product_type=m.pt) "
+            f"WHERE ({e('p.type')}='' OR p.type=m.t) AND ({e('p.product_type')}='' OR p.product_type="
+            f"CASE WHEN {used_sql('p.')} AND m.t IN {MEDIA} THEN 'Used' ELSE m.pt END) "
             f"AND ({e('p.category_name')}='' OR p.category_name=m.c)))")
 
 
@@ -134,6 +137,8 @@ def _staged(conn, kind: str) -> dict:
 
 def _category(r, ptype, pptype, pcat):
     c = next((x for n in (ptype, pptype, pcat) if n and (x := config.category(n))), None)
+    if c and c["media"] and r["is_used_row"]:
+        c = {**c, "product_type": "Used"}
     if "mismatch" in r["missing"]:
         r["missing"].remove("mismatch")
         cur = {"type": ptype, "product_type": pptype, "category": pcat}
@@ -162,12 +167,13 @@ def _local_match(r, ptype, pptype, cache):
 
 def _product_sug(r, sug, tags, cat, ptype):
     if "tags" in r["missing"]:
-        have = [x.strip() for x in (tags or "").split(",") if x.strip()]
-        need = ["Used" if is_used(r["title"], tags) else "New", cat["name"] if cat else ptype]
-        low = [h.lower() for h in have]
-        sug["tags"] = ", ".join(have + [n for n in need if n and n.lower() not in low])
+        sug["tags"] = ", ".join(default_product_tags(
+            {"title": r["title"], "tags": tags}, cat["name"] if cat else ptype))
     if "title" in r["missing"] and (r["title"] or "").strip():
         sug["title"] = f"{r['title']} - U"
+    typ = cat["name"] if cat else sug.get("type") or ptype
+    if "product_type" in r["missing"] and is_used(r["title"], tags) and typ in MEDIA:
+        sug["product_type"] = "Used"
 
 
 def _optional(kind, is_media, used_row) -> list[str]:

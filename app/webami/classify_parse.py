@@ -1,6 +1,6 @@
 import re
 
-from app.webami.webami_helper import _ATTR_SET, _ATTRS, _COLOR_ONLY, _COLOR_WORDS, _ED_SET, _FEAT, _KW_RE, _TIDY, _addat, _cap, _up, norm
+from app.webami.webami_helper import _ATTR_SET, _ATTRS, _COLOR_ONLY, _COLOR_WORDS, _ED_SET, _EDITIONS, _FEAT, _KW_RE, _TIDY, _addat, _cap, _up, norm
 
 
 _COUNTRY = {
@@ -23,6 +23,9 @@ _SKIP_BR = re.compile(r"explicit|soundtrack|\bost\b|\bvol\b|\bpart\b|\bfeat|^\s*
 _KEEP = re.compile(r"original\s+(?:\w+\s+){0,3}?(?:score|soundtrack|cast recording)|live\b(?!\s+edition)", re.I)
 _CV = {x for c in _COLOR_WORDS for x in c.split()} | {"&", "and", "half"}
 _A_RE = _KW_RE(_ATTRS)
+_NOT_TITLE = _KW_RE(_EDITIONS + _ATTRS)
+_MARK = re.compile(r"(?i)\b(edition|version|series|remaster(ed)?|reissue|anniversary|exclusive|pressing|splatter|marbled?|swirl|smoke)\b")
+_ANN = re.compile(r"(?i)[\s:\-–—(]*\b(?:\d+(?:st|nd|rd|th)|\d+\s+year)\s+anniversary(?:\s+(?P<x>deluxe|expanded))?(?:\s+edition)?\)?\s*$")
 
 
 
@@ -150,19 +153,22 @@ def _parse_title(S):
             if b2 and all(x.lower() in _CV for x in re.split(r"[\s+/]+", b2) if x):
                 hint += " " + b2
             continue
+        if len(b.split()) >= 4 and not (_NOT_TITLE.search(b) or _MARK.search(b) or _COLOR_ONLY.match(b)):
+            keeps.append(f"({b.strip()})")
+            continue
         _take(S, b, True)
     tc = None
-    if tail:
-        tw = re.sub(r"(?i)\b(colored|coloured|vinyl|lp)\b", " ", tail).split()
-        if norm(tail) in _ED_SET or norm(tail) in _ATTR_SET or _ORD.search(tail):
-            _take(S, tail)
+    for seg in re.split(r"\s+-\s+", tail) if tail else []:
+        tw = re.sub(r"(?i)\b(colored|coloured|vinyl|lp)\b", " ", seg).split()
+        if norm(seg) in _ED_SET or norm(seg) in _ATTR_SET or _ORD.search(seg):
+            _take(S, seg)
         elif not tw:
             st["col"] = True
-            st["cv"] = st["cv"] or bool(re.search(r"(?i)colou?red", tail))
-        elif re.search(r"(?i)\b(vinyl|lp)$", tail) or all(x.lower() in _CV for x in tw):
-            tc = " ".join(tw)
+            st["cv"] = st["cv"] or bool(re.search(r"(?i)colou?red", seg))
+        elif re.search(r"(?i)\b(vinyl|lp)$", seg) or all(x.lower() in _CV for x in tw):
+            tc = " ".join(filter(None, [tc, *tw]))
         else:
-            base = f"{base} - {tail}"
+            base = f"{base} - {seg}"
     if not tc and re.search(r"\svinyl(\s+lp)?$", base, re.I):
         ws = re.sub(r"\s+(colored\s+)?vinyl(\s+lp)?$", "", base, flags=re.I).split()
         k = 0
@@ -200,6 +206,12 @@ def _parse_features(S):
 
 
 def _parse_description(S):
+    m = _ANN.search(S.base)
+    if m and m.start():
+        _setann(S, _ORD.search(m[0]))
+        if m["x"]:
+            S.ed.append(f"{_up(m['x'])} Edition")
+        S.base = S.base[:m.start()]
     d, st, ed, cols, base = S.d, S.st, S.ed, S.cols, S.base
     if not st["anniv"]:
         m = _ORD.search(d)

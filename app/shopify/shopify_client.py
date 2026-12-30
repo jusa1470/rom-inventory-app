@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import requests
 import time
 from typing import Any, Callable, Iterator, Optional
@@ -395,6 +396,14 @@ class ShopifyClient:
         return t["resourceUrl"]
 
     def upload_image(self, product_id: str, url: str, timeout: int = 60) -> str:
+        stem = lambda u: re.sub(r"_[0-9a-f]{8}-[0-9a-f-]{27}$", "",
+                                u.split("?")[0].rsplit("/", 1)[-1].rsplit(".", 1)[0]).lower()
+        q = "query($id: ID!) { product(id: $id) { media(first: 50) { nodes { id preview { image { url } } } } } }"
+        data = self.gql(q, {"id": f"gid://shopify/Product/{product_id}"})
+        for m in data["product"]["media"]["nodes"]:
+            old = ((m.get("preview") or {}).get("image") or {}).get("url")
+            if old and stem(old) == stem(url):
+                return m["id"]
         try:
             src = self._staged_url(url)
         except Exception:
@@ -422,13 +431,10 @@ class ShopifyClient:
 
     def set_variant_image(self, product_id: str, variant_id: str, url: str) -> None:
         mid = self.upload_image(product_id, url)
-        r = self.gql(M_VARIANT_MEDIA, {
+        _check(self.gql(M_VARIANTS_UPDATE, {
             "productId": f"gid://shopify/Product/{product_id}",
-            "variantMedia": [{"variantId": f"gid://shopify/ProductVariant/{variant_id}",
-                              "mediaIds": [mid]}]})
-        errs = (r.get("productVariantAppendMedia") or {}).get("userErrors")
-        if errs:
-            raise RuntimeError(f"variantMedia: {errs}")
+            "variants": [{"id": f"gid://shopify/ProductVariant/{variant_id}", "mediaId": mid}]}),
+            "productVariantsBulkUpdate")
     
     def _variant_input(self, f: dict, options: list[str], cfg: dict) -> dict:
         v: dict[str, Any] = {}
@@ -456,14 +462,16 @@ class ShopifyClient:
         cache: dict[str, str] = {}
         links = []
         for n, f in zip(nodes, variants):
-            if f.get("image_url"):
-                url = f["image_url"]
-                if url not in cache:
-                    cache[url] = self.upload_image(product_id, url)
-                links.append({"variantId": n["id"], "mediaIds": [cache[url]]})
-            elif f.get("media_id"):
-                links.append({"variantId": n["id"],
-                              "mediaIds": [f"gid://shopify/MediaImage/{f['media_id']}"]})
+            url, mid = f.get("image_url"), None
+            if url:
+                try:
+                    mid = cache[url] = cache.get(url) or self.upload_image(product_id, url)
+                except Exception:
+                    logger.warning("Image failed: %s", url, exc_info=True)
+            if not mid and f.get("media_id"):
+                mid = f"gid://shopify/MediaImage/{f['media_id']}"
+            if mid:
+                links.append({"variantId": n["id"], "mediaIds": [mid]})
         if not links:
             return
         r = self.gql(M_VARIANT_MEDIA, {
